@@ -371,6 +371,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     const webFactor = scalePercent / 100;
+    if (document.documentElement.classList.contains('is-mobile')) {
+      document.body.style.zoom = '';
+      document.documentElement.style.setProperty('--mobile-zoom', String(webFactor));
+      requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+      return;
+    }
     document.body.style.zoom = Math.abs(webFactor - 1) < 0.005 ? '' : String(webFactor);
   }
 
@@ -2385,9 +2391,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   // a stream URL (a few seconds of yt-dlp), so in the last 45 seconds (#16)
   function nextPrefetchDue(cur, dur) {
     if (!(dur > 0) || !(cur >= 0)) return false;
-    // the computer looks the next song up once this one has played 10 s (a quick skip costs nothing), so
-    // it starts at once (Riff 44); phones download whole songs, so they wait until halfway
-    return isPhoneApp ? cur / dur > 0.5 : cur >= 10 || dur - cur <= 45;
+    // Start prefetching early (after 8s or 25% or last 45s) so transitions are instant even with screen off
+    return isPhoneApp ? (cur >= 8 || cur / dur > 0.25 || dur - cur <= 45) : (cur >= 10 || dur - cur <= 45);
   }
   window.addEventListener('muriel:storage-full', () => showToast(Tm('Storage is full: some changes could not be saved'), 'error'));
   // <audio>/<img> can't send the token header the fetch wrapper adds, so local-server media URLs carry it
@@ -6617,6 +6622,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       setTrackLoading(false);
       registerMediaActions();
       document.body.classList.add('is-playing');
+      // Screen-off safety: WebView throttles timeupdate in background, so schedule proactive next-track prefetch
+      if (isPhoneApp && !state.nextTrackPrefetched) {
+        const tok = state.loadToken;
+        setTimeout(() => {
+          if (state.loadToken === tok && state.isPlaying && !state.nextTrackPrefetched) {
+            state.nextTrackPrefetched = true;
+            prefetchNextQueueTrack();
+          }
+        }, 5500);
+      }
       updatePlayPauseButton(true, false);
       // phones warm up the next two songs (staggered) so skipping or a slow network never leaves a gap;
       // the computer looks up only the next one, near the end of this one (prefetchNextQueueTrack, #16)
@@ -7480,13 +7495,34 @@ document.addEventListener('DOMContentLoaded', async () => {
   async function openAlbum(album) {
     if (!album || !album.id) return;
     const runId = ++currentAlbumRunId;
-    const isMix = album.type === 'Daily Mix';
+    const isMix = album.type === 'Daily Mix' || !!album.isDailyMix || !!album.isStyleMix;
     const kind = album.type || 'Album';
 
     state.previousView = state.currentView;
     switchView('album');
     showAlbumExtras(album);
     resetAlbumDownload();
+
+    const btnSaveMix = document.getElementById('btn-save-mix-playlist');
+    if (btnSaveMix) {
+      if (isMix) {
+        btnSaveMix.style.display = 'inline-flex';
+        btnSaveMix.onclick = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const mixTracks = Array.isArray(album.tracks) ? album.tracks.slice() : [];
+          if (!mixTracks.length) return;
+          tracksForNewPlaylist = mixTracks;
+          pendingNewPlaylistCover = album.cover || (Array.isArray(album.gridCovers) ? album.gridCovers[0] : '') || '';
+          if (typeof updateNewPlaylistCoverPreview === 'function') updateNewPlaylistCoverPreview(pendingNewPlaylistCover);
+          if (el.newPlaylistInput) el.newPlaylistInput.value = album.title || 'My Mix';
+          if (el.createPlaylistModal) openModal(el.createPlaylistModal);
+        };
+      } else {
+        btnSaveMix.style.display = 'none';
+        btnSaveMix.onclick = null;
+      }
+    }
 
     const coverEl = document.getElementById('album-detail-cover');
     if (coverEl) {
@@ -9338,7 +9374,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       return b;
     };
     const add = card('home-pl-new', () => { if (el.btnNewPlaylist) el.btnNewPlaylist.click(); });
-    add.innerHTML = `<span class="home-pl-cover"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg></span><b data-i18n>New playlist</b><span>${lists.length ? '&nbsp;' : 'Make your first one'}</span>`;
+    add.innerHTML = `<span class="home-pl-cover"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg></span><b data-i18n>${escapeHtml(T('New playlist'))}</b><span data-i18n>${lists.length ? '&nbsp;' : escapeHtml(T('Make your first one'))}</span>`;
     lists.forEach((pl) => {
       const b = card('', () => openPlaylistDetail(pl.id));
       const cover = document.createElement('span');
@@ -10923,6 +10959,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (el.volumeIcon) el.volumeIcon.classList.toggle('hidden', state.isMuted);
     if (el.volumeMutedIcon) el.volumeMutedIcon.classList.toggle('hidden', !state.isMuted);
   }
+  window.syncVolumeControls = syncVolumeControls;
+  window.murielSetVolume = function(val) {
+    state.volume = Math.max(0, Math.min(1, Number(val)));
+    state.isMuted = false;
+    syncVolumeControls();
+    persistVolumeState();
+    applyAudioSettings();
+  };
 
   function setVolumeFromSlider(slider) {
     const value = Number(slider && slider.value);
@@ -10939,6 +10983,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   [el.volumeSlider, el.tvkVolumeSlider].forEach(slider => {
     if (!slider) return;
     slider.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') return;
       touchInitialVolume = state.volume;
     });
     slider.addEventListener('input', (e) => {
@@ -11056,19 +11101,122 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
+  var pendingNewPlaylistCover = '';
+  function compressPlaylistCoverFile(file) {
+    return new Promise((resolve) => {
+      if (!file) { resolve(''); return; }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const raw = String(reader.result || '');
+        if (!raw.startsWith('data:image/') || /^data:image\/gif/i.test(raw)) { resolve(raw); return; }
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const maxDim = 512;
+            const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+            const w = Math.max(1, Math.round((img.naturalWidth || maxDim) * scale));
+            const h = Math.max(1, Math.round((img.naturalHeight || maxDim) * scale));
+            const c = document.createElement('canvas');
+            c.width = w;
+            c.height = h;
+            c.getContext('2d').drawImage(img, 0, 0, w, h);
+            resolve(c.toDataURL('image/jpeg', 0.82));
+          } catch (_) { resolve(raw); }
+        };
+        img.onerror = () => resolve(raw);
+        img.src = raw;
+      };
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(file);
+    });
+  }
+  function updateNewPlaylistCoverPreview(url) {
+    const img = document.getElementById('new-playlist-cover-img');
+    const fb = document.getElementById('new-playlist-cover-fallback');
+    const clr = document.getElementById('btn-clear-new-playlist-cover');
+    if (url && img) {
+      img.src = url;
+      img.hidden = false;
+      if (fb) fb.style.display = 'none';
+      if (clr) clr.hidden = false;
+    } else {
+      if (img) { img.removeAttribute('src'); img.hidden = true; }
+      if (fb) fb.style.display = '';
+      if (clr) clr.hidden = true;
+    }
+  }
+  (function setupPlaylistCoverPickers() {
+    const btnPickNew = document.getElementById('btn-new-playlist-cover');
+    const btnClearNew = document.getElementById('btn-clear-new-playlist-cover');
+    const inputNewFile = document.getElementById('new-playlist-cover-file');
+    if (btnPickNew && inputNewFile) {
+      btnPickNew.addEventListener('click', () => inputNewFile.click());
+      inputNewFile.addEventListener('change', async () => {
+        const f = inputNewFile.files && inputNewFile.files[0];
+        if (!f) return;
+        pendingNewPlaylistCover = await compressPlaylistCoverFile(f);
+        updateNewPlaylistCoverPreview(pendingNewPlaylistCover);
+        inputNewFile.value = '';
+      });
+    }
+    if (btnClearNew) {
+      btnClearNew.addEventListener('click', () => {
+        pendingNewPlaylistCover = '';
+        updateNewPlaylistCoverPreview('');
+      });
+    }
+
+    const btnChange = document.getElementById('btn-change-playlist-cover');
+    const detailCover = document.getElementById('playlist-detail-cover');
+    const editFile = document.getElementById('edit-playlist-cover-file');
+    const triggerEditCover = () => {
+      if (!state.currentPlaylistId || !editFile) return;
+      editFile.click();
+    };
+    if (btnChange) btnChange.addEventListener('click', triggerEditCover);
+    if (detailCover) {
+      detailCover.style.cursor = 'pointer';
+      detailCover.addEventListener('click', triggerEditCover);
+    }
+    if (editFile) {
+      editFile.addEventListener('change', async () => {
+        const f = editFile.files && editFile.files[0];
+        editFile.value = '';
+        if (!f || !state.currentPlaylistId) return;
+        const pl = state.playlists.find(p => p.id === state.currentPlaylistId);
+        if (!pl) return;
+        const dataUrl = await compressPlaylistCoverFile(f);
+        if (!dataUrl) return;
+        pl.cover = dataUrl;
+        pl.updatedAt = Date.now();
+        localStorage.setItem('devsize_playlists', JSON.stringify(state.playlists));
+        renderPlaylistsList();
+        openPlaylistDetail(pl.id);
+        window.dispatchEvent(new Event('muriel:library'));
+        showToast(localStorage.getItem('muriel_ui_lang') === 'ru' ? 'Обложка плейлиста обновлена' : 'Playlist cover updated', 'success');
+      });
+    }
+  })();
+
   if (el.btnConfirmNewPlaylist) {
     el.btnConfirmNewPlaylist.addEventListener('click', () => {
       const name = el.newPlaylistInput ? el.newPlaylistInput.value : '';
       if (!name.trim()) return;
       const pending = tracksForNewPlaylist;
+      const cover = pendingNewPlaylistCover || '';
       tracksForNewPlaylist = null;
+      pendingNewPlaylistCover = '';
+      updateNewPlaylistCoverPreview('');
       if (pending && pending.length) {
-        // made from the add dialog: put the song(s) in and stay where the user was
         const seen = new Set();
-        const pl = createPlaylist(name, pending.filter(t => t && t.id && !seen.has(t.id) && seen.add(t.id)), '', { open: false });
-        if (pl) showToast(pl.tracks.length === 1 ? Tm('Added to "{0}"', pl.name) : Tm('Added {0} tracks to "{1}"', pl.tracks.length, pl.name), 'success');
+        const pl = createPlaylist(name, pending.filter(t => t && t.id && !seen.has(t.id) && seen.add(t.id)), cover, { open: true });
+        if (pl) {
+          window.dispatchEvent(new Event('muriel:library'));
+          showToast(pl.tracks.length === 1 ? Tm('Added to "{0}"', pl.name) : Tm('Added {0} tracks to "{1}"', pl.tracks.length, pl.name), 'success');
+        }
       } else {
-        createPlaylist(name);
+        const pl = createPlaylist(name, [], cover);
+        if (pl) window.dispatchEvent(new Event('muriel:library'));
       }
       if (el.createPlaylistModal) closeModal(el.createPlaylistModal);
     });
@@ -12277,6 +12425,154 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   applyGlass();
 
+  function ensureLiquidGlassStage() {
+    if (!document.getElementById('lg-ambient-stage')) {
+      const stage = document.createElement('div');
+      stage.id = 'lg-ambient-stage';
+      stage.setAttribute('aria-hidden', 'true');
+      stage.innerHTML = '<div class="lg-orb lg-orb-1"></div><div class="lg-orb lg-orb-2"></div><div class="lg-orb lg-orb-3"></div>';
+      document.body.prepend(stage);
+    }
+  }
+
+  function syncLiquidGlassPhysics() {
+    const root = document.documentElement;
+    const blur = parseInt(localStorage.getItem('noctra_lg_blur') || '20', 10);
+    const refract = parseInt(localStorage.getItem('noctra_lg_refract') || '18', 10);
+    const rim = parseInt(localStorage.getItem('noctra_lg_rim') || '58', 10);
+    const sat = parseInt(localStorage.getItem('noctra_lg_sat') || '195', 10);
+    const alpha = parseInt(localStorage.getItem('noctra_lg_alpha') || '9', 10);
+
+    root.style.setProperty('--lg-blur', `${blur}px`);
+    root.style.setProperty('--lg-refraction-scale', String(refract));
+    root.style.setProperty('--lg-rim-opacity', (rim / 100).toFixed(2));
+    root.style.setProperty('--lg-sat', `${sat}%`);
+    root.style.setProperty('--lg-surface-alpha', (alpha / 100).toFixed(2));
+
+    try {
+      const primaryColor = getComputedStyle(root).getPropertyValue('--md-sys-color-primary').trim();
+      if (primaryColor.startsWith('#') && primaryColor.length >= 7) {
+        const r = parseInt(primaryColor.slice(1, 3), 16);
+        const g = parseInt(primaryColor.slice(3, 5), 16);
+        const b = parseInt(primaryColor.slice(5, 7), 16);
+        if (!isNaN(r) && !isNaN(g) && !isNaN(b)) {
+          root.style.setProperty('--lg-accent-rgb', `${r}, ${g}, ${b}`);
+        }
+      } else if (primaryColor.startsWith('rgb')) {
+        const match = primaryColor.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+        if (match) {
+          root.style.setProperty('--lg-accent-rgb', `${match[1]}, ${match[2]}, ${match[3]}`);
+        }
+      }
+    } catch (_) {}
+
+    const disp = document.getElementById('svg-displacement');
+    if (disp) disp.setAttribute('scale', String(refract));
+
+    const sBlur = document.getElementById('slider-lg-blur');
+    const vBlur = document.getElementById('val-lg-blur');
+    if (sBlur) sBlur.value = String(blur);
+    if (vBlur) vBlur.textContent = `${blur}px`;
+
+    const sRef = document.getElementById('slider-lg-refract');
+    const vRef = document.getElementById('val-lg-refract');
+    if (sRef) sRef.value = String(refract);
+    if (vRef) vRef.textContent = String(refract);
+
+    const sRim = document.getElementById('slider-lg-rim');
+    const vRim = document.getElementById('val-lg-rim');
+    if (sRim) sRim.value = String(rim);
+    if (vRim) vRim.textContent = `${rim}%`;
+
+    const sSat = document.getElementById('slider-lg-sat');
+    const vSat = document.getElementById('val-lg-sat');
+    if (sSat) sSat.value = String(sat);
+    if (vSat) vSat.textContent = `${sat}%`;
+
+    const sAlpha = document.getElementById('slider-lg-alpha');
+    const vAlpha = document.getElementById('val-lg-alpha');
+    if (sAlpha) sAlpha.value = String(alpha);
+    if (vAlpha) vAlpha.textContent = `${alpha}%`;
+  }
+
+  function applyLiquidGlass() {
+    const on = getAdv('liquid_glass', false);
+    ensureLiquidGlassStage();
+    document.body.classList.toggle('liquid-glass', on);
+    const physPanel = document.getElementById('setting-liquid-glass-physics');
+    if (physPanel) physPanel.style.display = on ? 'flex' : 'none';
+    const btn = document.querySelector('.effect-switch-btn[data-adv="liquid_glass"]');
+    if (btn) btn.classList.toggle('active', on);
+    syncLiquidGlassPhysics();
+  }
+  applyLiquidGlass();
+  window.__noctraSetLiquidGlass = (on) => {
+    setAdv('liquid_glass', !!on);
+    applyLiquidGlass();
+  };
+
+  (function initLiquidGlassControlsAndGlare() {
+    const bindSlider = (id, key) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        localStorage.setItem(key, el.value);
+        syncLiquidGlassPhysics();
+      });
+    };
+    bindSlider('slider-lg-blur', 'noctra_lg_blur');
+    bindSlider('slider-lg-refract', 'noctra_lg_refract');
+    bindSlider('slider-lg-rim', 'noctra_lg_rim');
+    bindSlider('slider-lg-sat', 'noctra_lg_sat');
+    bindSlider('slider-lg-alpha', 'noctra_lg_alpha');
+
+    const resetBtn = document.getElementById('btn-lg-reset');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => {
+        localStorage.setItem('noctra_lg_blur', '20');
+        localStorage.setItem('noctra_lg_refract', '18');
+        localStorage.setItem('noctra_lg_rim', '58');
+        localStorage.setItem('noctra_lg_sat', '195');
+        localStorage.setItem('noctra_lg_alpha', '9');
+        syncLiquidGlassPhysics();
+      });
+    }
+
+    const glassSel = '.sidebar, aside#sidebar, .playbar, #playbar, .search-box, .view-search-box, .settings-search-box, .platform-pill-switch';
+    document.addEventListener('pointermove', (e) => {
+      if (!document.body.classList.contains('liquid-glass')) return;
+      const target = e.target && e.target.closest ? e.target.closest(glassSel) : null;
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const x = ((e.clientX - rect.left) / rect.width) * 100;
+      const y = ((e.clientY - rect.top) / rect.height) * 100;
+      target.style.setProperty('--px', `${x.toFixed(1)}%`);
+      target.style.setProperty('--py', `${y.toFixed(1)}%`);
+      target.style.setProperty('--glare-opacity', '1');
+    }, { passive: true });
+  })();
+
+  (function initFeedbackLinks() {
+    const isMob = document.documentElement.classList.contains('is-mobile') || (typeof window !== 'undefined' && !!window.Capacitor);
+    const ghBtn = document.getElementById('btn-feedback-github');
+    if (ghBtn) {
+      ghBtn.href = isMob
+        ? 'https://github.com/Sqwer2017/noctra-android/issues'
+        : 'https://github.com/Sqwer2017/noctra/issues';
+    }
+    document.querySelectorAll('.noctra-feedback-btn').forEach((link) => {
+      link.addEventListener('click', (e) => {
+        const url = link.getAttribute('href');
+        if (!url) return;
+        if (window.electronAPI && typeof window.electronAPI.openExternal === 'function') {
+          e.preventDefault();
+          window.electronAPI.openExternal(url);
+        }
+      });
+    });
+  })();
+
   const fpsBtns = document.querySelectorAll('[data-fps-cap]');
   const syncFpsBtns = () => {
     const cur = localStorage.getItem('muriel_fps_cap') || '0';
@@ -12299,7 +12595,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const advButtons = document.querySelectorAll('.effect-switch-btn[data-adv]');
   advButtons.forEach(btn => {
     const key = btn.dataset.adv;
-    const defaultVal = key === 'reduce_motion' ? systemPrefersReducedMotion() : (key === 'mesh_gradient' || key === 'glass_blur' || key === 'mesh_cover_color' || key === 'clip_fx') ? false : true;
+    const defaultVal = key === 'reduce_motion' ? systemPrefersReducedMotion() : (key === 'mesh_gradient' || key === 'glass_blur' || key === 'liquid_glass' || key === 'mesh_cover_color' || key === 'clip_fx') ? false : true;
     const currentVal = getAdv(key, defaultVal);
     btn.classList.toggle('active', currentVal);
 
@@ -12318,6 +12614,9 @@ document.addEventListener('DOMContentLoaded', async () => {
           applyUiOpacity();
           showToast(Tm('Interface opacity set to 60% so the glass shows'), 'info');
         }
+      } else if (key === 'liquid_glass') {
+        applyLiquidGlass();
+        updateCustomBg();
       } else if (key === 'blur_fx') {
         document.body.classList.toggle('no-blur', !newVal);
       } else if (key === 'light_thumbs') {
@@ -17558,10 +17857,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     const empty = !data || !data.success || (!(data.genres || []).length && !(data.sections || []).some((x) => (x.items || x.tracks || []).length));
     if (empty) { if (forYouSig === sig) forYouSig = ''; return; }
     box.innerHTML = '';
+    const translateDiscoverTitle = (rawTitle, genre) => {
+      const s = String(rawTitle || '').trim();
+      const bec = /^Because you listen to (.+)$/.exec(s);
+      if (bec) return Tf('Because you listen to {0}', bec[1]);
+      const topG = /^Top (.+)$/.exec(s);
+      if (topG && (genre || (s !== 'Top songs right now' && s !== 'Top artists'))) {
+        return Tf('Top {0}', T(genre || topG[1]));
+      }
+      return T(s);
+    };
     const section = (title) => {
       const block = document.createElement('div');
       block.className = 'section-block fy-section';
-      block.innerHTML = `<div class="section-header-inline"><h3 class="section-title">${escapeHtml(title)}</h3></div>`;
+      block.innerHTML = `<div class="section-header-inline"><h3 class="section-title" data-i18n>${escapeHtml(title)}</h3></div>`;
       box.appendChild(block);
       return block;
     };
@@ -17571,11 +17880,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       data.genres.slice(0, 6).forEach((g) => {
         const c = document.createElement('button');
         c.className = 'chip-btn';
-        c.textContent = g;
+        c.textContent = T(g);
         c.addEventListener('click', () => { if (el.searchInput) el.searchInput.value = `${g} music`; performSearch(`${g} music`); });
         chips.appendChild(c);
       });
-      section('Your genres').appendChild(chips);
+      section(T('Your genres')).appendChild(chips);
     }
     // blocked artists and songs stay out of For you; so do the songs you played just now
     const blockedArtists = getBlocks().artists;
@@ -17604,7 +17913,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           row.appendChild(b);
         });
       }
-      section(sec.title).appendChild(row);
+      section(translateDiscoverTitle(sec.title, sec.genre)).appendChild(row);
     }
   }
 
@@ -17697,7 +18006,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       return t.querySelector('.sp-tile-art');
     };
     const favs = (state.favorites || []).length;
-    tile('sp-tile-liked', 'Liked songs', `${favs} song${favs === 1 ? '' : 's'}`, () => switchView('favorites'))
+    tile('sp-tile-liked', T('Liked songs'), favs === 1 ? Tf('{0} song', favs) : Tf('{0} songs', favs), () => switchView('favorites'))
       .innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>';
     const seen = new Set();
     const recent = [];
@@ -17709,12 +18018,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (recent.length >= 5) break;
     }
     recent.forEach((t, i) => {
-      const art = tile('', t.title || 'Untitled', t.artist || '', () => { state.myWaveActive = false; playTrack(t, [...recent], i); });
+      const art = tile('', t.title || T('Untitled'), t.artist || '', () => { state.myWaveActive = false; playTrack(t, [...recent], i); });
       art.innerHTML = `<img loading="lazy" decoding="async" alt="" src="${escapeHtml(listThumb(spThumb(t)) || spThumb(t))}">`;
     });
     (state.playlists || []).slice(0, Math.max(0, 5 - recent.length)).forEach((pl) => {
       const n = (pl.tracks || []).length;
-      const art = tile('', pl.name || 'Untitled', `${n} song${n === 1 ? '' : 's'}`, () => openPlaylistDetail(pl.id));
+      const art = tile('', pl.name || T('Untitled'), n === 1 ? Tf('{0} song', n) : Tf('{0} songs', n), () => openPlaylistDetail(pl.id));
       renderPlaylistCover(art, pl, 64);
     });
   }
@@ -17783,6 +18092,149 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
+  var STYLE_MIX_KEY = 'riff_style_mixes';
+  var styleMixesBusy = false;
+  var styleMixesTimer = 0;
+  var STYLE_PLAYLIST_BLUEPRINTS = [
+    {
+      id: 'style_night_vibe',
+      titleRu: 'Ночной вайб', titleEn: 'Night Drive',
+      tagRu: 'Атмосфера', tagEn: 'Atmospheric',
+      keywords: ['night', 'slowed', 'reverb', 'ambient', 'synth', 'dream', 'dark', 'midnight', 'cloud', 'sad', 'moon', 'ноч', 'вайб'],
+      queries: ['night drive synthwave dark electronic', 'atmospheric chill phonk slowed', 'late night alternative electronic']
+    },
+    {
+      id: 'style_energy_drive',
+      titleRu: 'Энергия и драйв', titleEn: 'Energy & Drive',
+      tagRu: 'Драйв', tagEn: 'High Energy',
+      keywords: ['phonk', 'funk', 'hardstyle', 'edm', 'trap', 'bass', 'remix', 'hyperpop', 'drill', 'hype', 'rock', 'club'],
+      queries: ['drift phonk brazilian funk bass', 'electronic hyperpop energy club hits', 'workout bass electronic trap']
+    },
+    {
+      id: 'style_hiphop_alt',
+      titleRu: 'Хип-хоп и андерграунд', titleEn: 'Hip-Hop & Underground',
+      tagRu: 'Рэп / Бит', tagEn: 'Hip-Hop',
+      keywords: ['rap', 'hip', 'trap', 'drill', 'opium', 'rage', 'plugg', 'cloud', 'lil', 'face', 'aarn', 'sqwore', 'kizaru', 'pharaoh'],
+      queries: ['underground rap cloud trap beats', 'new wave hip hop melodic trap', 'russian hip hop underground']
+    },
+    {
+      id: 'style_chill_focus',
+      titleRu: 'Чилл и мелодика', titleEn: 'Chill & Melodic',
+      tagRu: 'Чилл', tagEn: 'Chill',
+      keywords: ['lofi', 'lo-fi', 'chill', 'indie', 'acoustic', 'pop', 'soft', 'piano', 'calm', 'r&b', 'soul', 'dream'],
+      queries: ['lofi chill beats aesthetic study', 'indie pop dreamy melodic chill', 'chill r&b soft electronic']
+    },
+    {
+      id: 'style_discover_50',
+      titleRu: 'Открытия для тебя', titleEn: 'Fresh Discoveries',
+      tagRu: 'Для тебя', tagEn: 'For You',
+      keywords: [],
+      queries: []
+    }
+  ];
+  function readStyleMixes() {
+    const cached = safeJson(STYLE_MIX_KEY, null);
+    if (!cached || cached.day !== localDayKey() || !Array.isArray(cached.playlists)) return null;
+    return cached;
+  }
+  async function generateStylePlaylists(force = false) {
+    if (!getAdv('my_wave', true) || styleMixesBusy) return;
+    if (!force && readStyleMixes()) return;
+    styleMixesBusy = true;
+    const day = localDayKey();
+    const generated = [];
+    const targetCount = 50;
+    try {
+      const profile = computeTasteProfile();
+      const seeds = (profile && Array.isArray(profile.seeds)) ? profile.seeds : [];
+      const userPool = [...(state.favorites || []), ...(state.history || []).slice(0, 60)].filter(Boolean);
+      const artistFreq = new Map();
+      userPool.forEach((tr) => {
+        const a = String(tr.artist || '').trim();
+        if (a) artistFreq.set(a, (artistFreq.get(a) || 0) + 1);
+      });
+      const topArtists = Array.from(artistFreq.entries()).sort((a, b) => b[1] - a[1]).map(e => e[0]).slice(0, 10);
+
+      for (let bi = 0; bi < STYLE_PLAYLIST_BLUEPRINTS.length; bi++) {
+        const bp = STYLE_PLAYLIST_BLUEPRINTS[bi];
+        const tracks = [];
+        const seenIds = new Set();
+        const tryAdd = (tr) => {
+          if (!tr || tracks.length >= targetCount || isBlocked(tr)) return;
+          const id = String(tr.id || tr.videoId || `${tr.title}|${tr.artist}`).trim().toLowerCase();
+          if (!id || seenIds.has(id)) return;
+          seenIds.add(id);
+          tracks.push(tr);
+        };
+        if (bp.keywords.length) {
+          userPool.filter((tr) => {
+            const hay = `${tr.title || ''} ${tr.artist || ''}`.toLowerCase();
+            return bp.keywords.some((kw) => hay.includes(kw));
+          }).slice(0, 10).forEach(tryAdd);
+        }
+        const matchedSeeds = bp.keywords.length
+          ? seeds.filter((s) => bp.keywords.some((kw) => `${s.title || ''} ${s.artist || ''}`.toLowerCase().includes(kw))).slice(0, 6)
+          : seeds.slice(0, 6);
+        const vibeSeeds = matchedSeeds.length >= 2 ? matchedSeeds : seeds.slice((bi * 3) % Math.max(1, seeds.length), (bi * 3) % Math.max(1, seeds.length) + 6);
+        if (vibeSeeds.length) {
+          try {
+            const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/vibe`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                history: state.history.slice(0, 25),
+                favorites: state.favorites.slice(0, 20),
+                platform: 'youtube',
+                limit: 30,
+                clientProfile: profile,
+                seeds: vibeSeeds,
+                avoid: getWaveAvoid()
+              })
+            });
+            const data = await res.json();
+            if (data && data.success && Array.isArray(data.tracks)) data.tracks.forEach(tryAdd);
+          } catch (_) {}
+        }
+        const queries = [];
+        if (bp.id === 'style_discover_50') {
+          topArtists.slice(0, 3).forEach((art) => queries.push(`${art} type songs mix`));
+          if (!queries.length) queries.push('trending electronic indie pop hits', 'new wave hip hop chill');
+        } else {
+          const anchor = topArtists[bi % Math.max(1, topArtists.length)];
+          if (anchor && bp.keywords[0]) queries.push(`${anchor} ${bp.keywords[0]}`);
+          queries.push(...bp.queries);
+        }
+        for (let qi = 0; qi < queries.length && tracks.length < targetCount; qi++) {
+          try {
+            const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/search?q=${encodeURIComponent(queries[qi])}&platform=ytmusic&limit=25&offset=0`);
+            const data = await res.json();
+            if (data && data.success && Array.isArray(data.tracks)) data.tracks.forEach(tryAdd);
+          } catch (_) {}
+        }
+        if (tracks.length >= 8) {
+          const artists = Array.from(new Set(tracks.slice(0, 10).map(t => t.artist).filter(Boolean))).slice(0, 4);
+          generated.push({
+            id: `${bp.id}_${day}`,
+            styleId: bp.id,
+            titleRu: bp.titleRu,
+            titleEn: bp.titleEn,
+            tagRu: bp.tagRu,
+            tagEn: bp.tagEn,
+            artists,
+            tracks: tracks.slice(0, targetCount)
+          });
+          try { localStorage.setItem(STYLE_MIX_KEY, JSON.stringify({ day, playlists: generated })); } catch (_) {}
+          renderMadeForYou();
+        }
+      }
+    } catch (_) {
+    } finally {
+      styleMixesBusy = false;
+      try { localStorage.setItem(STYLE_MIX_KEY, JSON.stringify({ day, playlists: generated })); } catch (_) {}
+      renderMadeForYou();
+    }
+  }
+
   let mixesTimer = 0;
   function renderMadeForYou() {
     const sec = document.getElementById('sp-made-sec');
@@ -17791,31 +18243,38 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!getAdv('my_wave', true)) { sec.hidden = true; return; }
     const cached = readDailyMixes();
     const mixes = cached ? cached.mixes : [];
+    const cachedStyles = readStyleMixes();
+    const stylePlaylists = cachedStyles ? cachedStyles.playlists : [];
     if (!cached && !mixesBusy && !mixesTimer) {
       // not straight away: the home page's own recommendations go first; and not while nobody sees the
       // window (each mix runs yt-dlp several times, #16): the home page asks again when it's shown
       mixesTimer = setTimeout(() => { mixesTimer = 0; if (!document.hidden && state.isWindowVisible !== false) generateDailyMixes(false); }, 3000);
     }
+    if (!cachedStyles && !styleMixesBusy && !styleMixesTimer) {
+      styleMixesTimer = setTimeout(() => { styleMixesTimer = 0; if (!document.hidden && state.isWindowVisible !== false) generateStylePlaylists(false); }, 5500);
+    }
     const wave = Array.isArray(myWaveCurrentTracks) ? myWaveCurrentTracks : [];
-    if (!wave.length && !mixes.length && !mixesBusy) { sec.hidden = true; return; }
+    if (!wave.length && !mixes.length && !stylePlaylists.length && !mixesBusy && !styleMixesBusy) { sec.hidden = true; return; }
     sec.hidden = false;
     row.innerHTML = '';
     const playWave = () => { const b = document.getElementById('btn-play-my-wave'); if (b) b.click(); };
     row.appendChild(wave.length
-      ? spCard({ cover: spThumb(wave[0]), title: state.isHotPicks ? (state.hotPicksTitle || 'Hot picks') : 'My Wave', sub: state.isHotPicks ? 'Popular right now' : 'Based on your taste', onClick: playWave })
-      : spSpinnerCard('My Wave'));
+      ? spCard({ cover: spThumb(wave[0]), title: state.isHotPicks ? (state.hotPicksTitle ? T(state.hotPicksTitle) : T('Hot picks')) : T('My Wave'), sub: state.isHotPicks ? T('Popular right now') : T('Based on your taste'), onClick: playWave })
+      : spSpinnerCard(T('My Wave')));
     mixes.forEach((mix, i) => {
       const covers = mixCovers(mix);
+      const mixTitle = (mix.title && /^Daily Mix (\d+)$/.test(mix.title)) ? Tf('Daily Mix {0}', mix.title.match(/\d+/)[0]) : (mix.title || Tf('Daily Mix {0}', i + 1));
       row.appendChild(spCard({
         cover: covers[0] || '',
         gridCovers: covers.length >= 4 ? covers : null,
-        title: mix.title || `Daily Mix ${i + 1}`,
+        title: mixTitle,
         sub: (mix.artists || []).join(', '),
         onClick: () => openAlbum({
           id: mix.id,
-          title: mix.title || `Daily Mix ${i + 1}`,
-          type: 'Daily Mix',
-          artist: (mix.artists || []).join(', ') || 'Daily Mix',
+          title: mixTitle,
+          type: T('Daily Mix'),
+          isDailyMix: true,
+          artist: (mix.artists || []).join(', ') || T('Daily Mix'),
           mixArtists: mix.artists || [],
           trackCount: (mix.tracks || []).length,
           tracks: [...(mix.tracks || [])],
@@ -17824,8 +18283,39 @@ document.addEventListener('DOMContentLoaded', async () => {
         })
       }));
     });
+    const isRuUi = localStorage.getItem('muriel_ui_lang') === 'ru';
+    stylePlaylists.forEach((pl) => {
+      const covers = mixCovers(pl);
+      const plTitle = isRuUi ? (pl.titleRu || pl.titleEn) : (pl.titleEn || pl.titleRu);
+      const plTag = isRuUi ? (pl.tagRu || pl.tagEn) : (pl.tagEn || pl.tagRu);
+      const card = spCard({
+        cover: covers[0] || '',
+        gridCovers: covers.length >= 4 ? covers : null,
+        title: plTitle,
+        sub: (pl.artists || []).slice(0, 3).join(', '),
+        onClick: () => openAlbum({
+          id: pl.id,
+          title: plTitle,
+          type: isRuUi ? 'Специально для тебя' : 'Made for you',
+          isStyleMix: true,
+          artist: (pl.artists || []).join(', ') || plTag,
+          trackCount: (pl.tracks || []).length,
+          tracks: [...(pl.tracks || [])],
+          gridCovers: covers.length >= 4 ? covers : null,
+          cover: covers[0] || ''
+        })
+      });
+      const cw = card.querySelector('.sp-card-cover');
+      if (cw) {
+        const badge = document.createElement('span');
+        badge.className = 'sp-style-badge';
+        badge.textContent = `${plTag} • ${(pl.tracks || []).length}`;
+        cw.appendChild(badge);
+      }
+      row.appendChild(card);
+    });
     if (mixesBusy) {
-      for (let n = mixes.length + 1; n <= Math.max(mixes.length + 1, plannedMixes); n++) row.appendChild(spSpinnerCard(`Daily Mix ${n}`));
+      for (let n = mixes.length + 1; n <= Math.max(mixes.length + 1, plannedMixes); n++) row.appendChild(spSpinnerCard(Tf('Daily Mix {0}', n)));
     }
     finishRow(row);
   }
@@ -17833,9 +18323,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (btnRegenMixes) {
     btnRegenMixes.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (mixesBusy) return;
-      try { localStorage.removeItem(DAILY_MIXES_KEY); } catch (err) {}
-      generateDailyMixes(true);
+      if (!mixesBusy) {
+        try { localStorage.removeItem(DAILY_MIXES_KEY); } catch (err) {}
+        generateDailyMixes(true);
+      }
+      if (!styleMixesBusy) {
+        try { localStorage.removeItem(STYLE_MIX_KEY); } catch (err) {}
+        generateStylePlaylists(true);
+      }
     });
   }
 
@@ -17901,14 +18396,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     const card = document.createElement('div');
     card.className = 'fav-artist-card';
     const plays = artistPlays(a.name);
-    const badge = plays > 0 ? `${compactCount(plays)} play${plays === 1 ? '' : 's'}` : (a.fans > 0 ? `${compactCount(a.fans)} fans` : '');
+    const badge = plays > 0 ? (plays === 1 ? Tf('{0} play', compactCount(plays)) : Tf('{0} plays', compactCount(plays))) : (a.fans > 0 ? Tf('{0} fans', compactCount(a.fans)) : '');
     card.innerHTML = `
       <div class="fav-artist-circle">
         ${a.avatar ? `<img class="fav-artist-img" loading="lazy" decoding="async" alt="" src="${escapeHtml(a.avatar)}" onerror="this.style.visibility='hidden'">` : '<svg class="fav-artist-placeholder" width="48" height="48" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>'}
         ${badge ? `<div class="fav-artist-plays"><svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg><span>${escapeHtml(badge)}</span></div>` : ''}
         <div class="fav-artist-hover">
-          <button type="button" class="fav-artist-action-btn primary btn-play-fav" title="Play ${escapeHtml(a.name)}"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Play</span></button>
-          <button type="button" class="fav-artist-action-btn btn-view-fav" title="Open ${escapeHtml(a.name)}">Profile</button>
+          <button type="button" class="fav-artist-action-btn primary btn-play-fav" title="${escapeHtml(Tf('Play {0}', a.name))}"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>${escapeHtml(T('Play'))}</span></button>
+          <button type="button" class="fav-artist-action-btn btn-view-fav" title="${escapeHtml(Tf('Open {0}', a.name))}">${escapeHtml(T('Profile'))}</button>
         </div>
       </div>
       <div class="fav-artist-name" title="${escapeHtml(a.name)}">${escapeHtml(a.name)}</div>`;
@@ -17955,7 +18450,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (box) {
       box.hidden = !(on && !sp);
       if (on && !sp) {
-        box.innerHTML = '<div class="onrepeat-head"><h3 class="section-title">Your artists</h3></div><div class="sp-row fav-artists-row" id="home-artists-row"></div>';
+        box.innerHTML = `<div class="onrepeat-head"><h3 class="section-title" data-i18n>${escapeHtml(T('Your artists'))}</h3></div><div class="sp-row fav-artists-row" id="home-artists-row"></div>`;
         const row = box.querySelector('.sp-row');
         list.forEach((a) => row.appendChild(followedArtistCard(a)));
         finishRow(row);
@@ -18040,6 +18535,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   spHomeReady = true;
   applyHomeLayout();
+  window.addEventListener('muriel:i18n', () => {
+    forYouSig = '';
+    try { loadForYou(); } catch (_) {}
+    try { renderFollowedArtists(); } catch (_) {}
+    try { renderSpotifyHome(); } catch (_) {}
+  });
 
   async function loadHomePage(isRefresh = false) {
     loadForYou();
@@ -20884,6 +21385,17 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (has('muriel_icon_pack')) applyIconPack(localStorage.getItem('muriel_icon_pack') || 'material');
       if (has('muriel_adv_intensity_bg')) updateThemeFromState();
       if (keys.some((k) => k === 'devsize_playlists' || k === 'devsize_favorites')) window.dispatchEvent(new Event('muriel:library'));
+    },
+    reloadSyncedData() {
+      try {
+        this.reloadFromStorage([
+          'devsize_playlists', 'devsize_favorites', 'devsize_history',
+          'muriel_saved_albums', 'muriel_followed_artists',
+          'muriel_theme_mode', 'muriel_theme_accent', 'muriel_theme_intensity', 'muriel_theme_brightness', 'muriel_palette_style', 'muriel_font',
+          'muriel_icon_pack', 'muriel_adv_intensity_bg'
+        ]);
+        if (state.currentView === 'discover' && typeof renderHome === 'function') renderHome();
+      } catch (_) {}
     },
   };
   window.dispatchEvent(new Event('muriel:ready'));

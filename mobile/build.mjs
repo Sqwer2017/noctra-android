@@ -46,8 +46,12 @@ await build({
 const localDriveConfig = join(root, 'mobile', 'google-drive-config.js');
 const publicDriveConfig = join(root, 'mobile', 'google-drive-public-config.js');
 const driveConfig = existsSync(localDriveConfig) ? localDriveConfig : (existsSync(publicDriveConfig) ? publicDriveConfig : null);
-if (driveConfig) cpSync(driveConfig, join(out, 'google-drive-config.js'));
-for (const f of ['app.js', 'styles.css', 'audio-engine.js', 'm3shapes.js', 'lyrics-rtl.js', 'track-sort.js', 'search-text.js', 'track-match.js', 'library-tools.js', 'library-pages.js', 'update-notifier.js', 'lyrics-match.js', 'encore.js', 'sync-core.js', 'sync.js', 'share-link.js', 'profiles-core.js', 'profiles.js', 'lastfm-core.js', 'lastfm.js', 'backup-core.js', 'backup.js', 'i18n.js', 'lyrics-sources.js', 'track-trim.js', 'download-batch.js', 'track-audio.js', 'now-playing.js']) cpSync(join(root, f), join(out, f));
+if (driveConfig) {
+  cpSync(driveConfig, join(out, 'google-drive-config.js'));
+  mkdirSync(join(out, 'mobile'), { recursive: true });
+  cpSync(driveConfig, join(out, 'mobile', 'google-drive-config.js'));
+}
+for (const f of ['app.js', 'cloud-sync-core.js', 'styles.css', 'audio-engine.js', 'm3shapes.js', 'lyrics-rtl.js', 'track-sort.js', 'search-text.js', 'track-match.js', 'library-tools.js', 'library-pages.js', 'update-notifier.js', 'lyrics-match.js', 'encore.js', 'share-link.js', 'profiles-core.js', 'profiles.js', 'lastfm-core.js', 'lastfm.js', 'backup-core.js', 'backup.js', 'i18n.js', 'lyrics-sources.js', 'track-trim.js', 'download-batch.js', 'track-audio.js', 'now-playing.js']) cpSync(join(root, f), join(out, f));
 // iOS or Android is read at runtime; CI fills in the commit and run number
 writeFileSync(join(out, 'build-info.js'), buildInfoScript(''));
 cpSync(join(root, 'assets'), join(out, 'assets'), { recursive: true });
@@ -66,6 +70,6 @@ html = html
   .replace('<head>', '<head>\n  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">')
   .replace('<link rel="stylesheet" href="styles.css">', '<link rel="stylesheet" href="styles.css">\n  <link rel="stylesheet" href="mobile.css">\n  <link rel="stylesheet" href="now-playing-polish.css">\n  <link rel="stylesheet" href="now-playing-integration.css">\n  <link rel="stylesheet" href="audio-settings.css">\n  <link rel="stylesheet" href="edit-profile.css">')
   .replace('<script src="audio-engine.js"></script>', '<script src="mobile-bridge.js"></script>\n  <script src="audio-engine.js"></script>')
-  .replace('<script src="app.js"></script>', '<script src="app.js"></script>\n  ' + (existsSync(join(out, 'google-drive-config.js')) ? '<script src="google-drive-config.js"></script>\n  ' : '') + '<script src="google-drive.js"></script>\n  <script src="mobile-ui.js"></script>');
+  .replace('<script src="app.js"></script>', '<script src="app.js"></script>\n  <script src="cloud-sync-core.js"></script>\n  ' + (existsSync(join(out, 'google-drive-config.js')) ? '<script src="google-drive-config.js"></script>\n  ' : '') + '<script src="google-drive.js"></script>\n  <script src="mobile-ui.js"></script>');
 writeFileSync(join(out, 'index.html'), html);
 console.log('www/ ready');

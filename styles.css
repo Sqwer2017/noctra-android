@@ -112,7 +112,7 @@ input, textarea {
 }
 
 html {
-  /* the page under the see-through UI (Riff's window is black); a WebView or browser would show white */
+  /* the page under the see-through UI (Noctra's window is black); a WebView or browser would show white */
   background: var(--md-sys-color-background-solid, #000);
   transition: background-color var(--transition-emphasized), color var(--transition-emphasized);
 }
@@ -2494,7 +2494,7 @@ body.m3-cover-on .artwork-wrapper {
   color: var(--md-sys-color-primary);
   background: var(--md-sys-color-surface-container-highest);
 }
-/* Riff's player controls: tonal shuffle/repeat capsules and round prev/next */
+/* Noctra's player controls: tonal shuffle/repeat capsules and round prev/next */
 .control-btn { transition: background 0.18s ease, color 0.18s ease, transform 0.12s ease; }
 html:not(.is-mobile) body:not(.mini) .playback-controls { gap: 4px; }
 html:not(.is-mobile) body:not(.mini) :is(#btn-shuffle, #btn-repeat) {
@@ -6639,7 +6639,7 @@ body.mini.mini-lyrics-on #btn-mini-lyrics {
 .settings-searching .settings-pane > .settings-search-empty { order: -1; }
 .settings-searching .settings-nav-btn.active { background: transparent; color: var(--md-sys-color-on-surface-variant); }
 .settings-section .ss-miss { display: none !important; }
-/* group headers inside a category (Riff's group title) */
+/* group headers inside a category (Noctra's group title) */
 .settings-group-title { margin: 20px 4px 8px; font-weight: 600; color: var(--md-sys-color-on-surface); }
 .settings-section > .settings-group-title:first-child { margin-top: 4px; }
 #view-settings:not(.settings-searching) .settings-section > .settings-group-title + .m3-group { margin-top: -12px; }
@@ -6775,12 +6775,11 @@ body:not(.highlight-buttons) .btn-pill-primary:hover { background: var(--md-sys-
 .sl input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 6px; height: 28px; border-radius: 3px; background: var(--md-sys-color-primary); border: none; box-shadow: none; transform: none; transition: width 0.15s ease; }
 .sl input[type="range"]:active::-webkit-slider-thumb { width: 4px; transform: none; }
 .setting-item.is-disabled .sl, .sl.is-disabled { opacity: 0.5; pointer-events: none; }
-.hue-seg { --kx: calc((100% - 6px) * var(--v) + 3px); }
-.hue-seg-track { position: absolute; left: 0; right: 0; top: 6px; height: 16px; display: flex; gap: 4px; pointer-events: none; -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(var(--kx) - 11px), transparent calc(var(--kx) - 11px), transparent calc(var(--kx) + 11px), #000 calc(var(--kx) + 11px), #000 100%); mask-image: linear-gradient(90deg, #000 0, #000 calc(var(--kx) - 11px), transparent calc(var(--kx) - 11px), transparent calc(var(--kx) + 11px), #000 calc(var(--kx) + 11px), #000 100%); }
-.hue-seg-track i { flex: 1; border-radius: 4px; }
-.hue-seg-track i:first-child { border-radius: 8px 4px 4px 8px; }
-.hue-seg-track i:last-child { border-radius: 4px 8px 8px 4px; }
-.hue-seg input[type="range"]::-webkit-slider-thumb { background: var(--md-sys-color-on-surface); }
+.hue-seg { --kx: calc((100% - 20px) * var(--v, 0.65) + 10px); }
+.hue-seg-track { position: absolute; left: 0; right: 0; top: 8px; height: 12px; border-radius: 999px; pointer-events: none; background: linear-gradient(90deg, hsl(0, 88%, 60%) 0%, hsl(45, 92%, 58%) 12.5%, hsl(90, 82%, 55%) 25%, hsl(145, 78%, 52%) 40%, hsl(185, 85%, 52%) 52%, hsl(225, 90%, 62%) 63%, hsl(270, 88%, 64%) 75%, hsl(315, 86%, 60%) 88%, hsl(360, 88%, 60%) 100%); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25), inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
+.hue-seg-track i { display: none; }
+.hue-seg input[type="range"]::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: 4px; border-radius: 50%; background: hsl(calc(var(--v, 0.65) * 360), 85%, 60%); border: 2.5px solid #ffffff; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(0, 0, 0, 0.16); transition: transform 0.14s ease, box-shadow 0.14s ease; }
+.hue-seg input[type="range"]:active::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: 3px; transform: scale(1.06); box-shadow: 0 3px 12px rgba(0, 0, 0, 0.52), 0 0 0 2px rgba(255, 255, 255, 0.35); }
 
 .audio-menu-card { width: min(660px, 94vw); height: 550px; max-height: min(550px, 88vh); display: flex; flex-direction: column; }
 .audio-modal-layout { display: flex; gap: 16px; flex: 1 1 auto; min-height: 0; overflow: hidden; }
@@ -8355,7 +8354,7 @@ body.glass:not(.perf) :is(.sidebar, .main-content, #right-panel, .playbar) {
   border: 1px solid color-mix(in srgb, var(--md-sys-color-on-surface-solid, #fff) 8%, transparent);
 }
 
-/* ---- Noctra logo: centred in the title bar like Riff's, the name only in the mini player ---- */
+/* ---- Noctra logo: centred in the title bar like Noctra's, the name only in the mini player ---- */
 body:not(.mini) .titlebar .app-logo { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; }
 body:not(.mini) .titlebar .logo-text { display: none; }
 .logo-star path { transform-box: fill-box; transform-origin: 50% 50%; }
@@ -8452,7 +8451,7 @@ body.glass.glass-lite :is(.sidebar, .main-content, #right-panel, .playbar, .sear
 .onrepeat-empty { font-size: calc(13px * var(--font-scale, 1)); color: var(--md-sys-color-outline); padding: 4px 2px 8px; }
 .btn-encore svg { margin-right: 6px; color: currentColor; }
 
-/* Encore in Riff's language: the theme's surface and accent, Riff's type scale and radii, calm fades */
+/* Encore in Noctra's language: the theme's surface and accent, Noctra's type scale and radii, calm fades */
 .encore { position: fixed; inset: 0; z-index: 9500; overflow: hidden; color: var(--md-sys-color-on-surface-solid, #fff); font-family: var(--font-family); opacity: 0; transition: opacity .3s cubic-bezier(.2, 0, 0, 1);
   background: var(--md-sys-color-surface-solid, #121212); }
 .encore.open { opacity: 1; }
@@ -8636,7 +8635,7 @@ body.mini .profile-switch { display: none; }
 .home-pl-card span:not(.home-pl-cover) { font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline); }
 .home-pl-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
-/* ---- library pages (from Riff 43): Albums tab, sort menus, playlist description, explicit [E], Daily Mixes,
+/* ---- library pages (from Noctra): Albums tab, sort menus, playlist description, explicit [E], Daily Mixes,
    the Spotify-style home and "Your artists" ---- */
 #nav-albums.nav-collapsed { max-height: 0; opacity: 0; margin-top: 0; margin-bottom: 0; padding-top: 0; padding-bottom: 0; pointer-events: none; }
 body.hide-albums-tab #nav-albums,
@@ -8970,3 +8969,309 @@ body.mini #btn-playbar-radio { display: none !important; }
 .queue-radio-label[hidden] { display: none; }
 .queue-radio-label svg { flex-shrink: 0; }
 .queue-radio-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* Enhanced Encore Visuals, Quiz, Top 5 Artists, Albums, and AI Archive */
+.encore {
+  background-color: #08090d !important;
+  background-image:
+    radial-gradient(125% 75% at 50% -10%, color-mix(in srgb, var(--md-sys-color-primary) 34%, transparent) 0%, transparent 62%),
+    radial-gradient(95% 60% at 88% 92%, color-mix(in srgb, var(--md-sys-color-tertiary, var(--md-sys-color-primary)) 22%, transparent) 0%, transparent 58%) !important;
+}
+.encore::before,
+.encore::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  filter: blur(70px);
+  z-index: 0;
+  animation: encAuraDrift 9s ease-in-out infinite alternate;
+}
+.encore::before {
+  width: 340px;
+  height: 340px;
+  top: -80px;
+  left: -80px;
+  background: color-mix(in srgb, var(--md-sys-color-primary) 26%, transparent);
+}
+.encore::after {
+  width: 300px;
+  height: 300px;
+  bottom: -80px;
+  right: -80px;
+  background: color-mix(in srgb, var(--md-sys-color-secondary, var(--md-sys-color-primary)) 22%, transparent);
+  animation-delay: -4.5s;
+}
+@keyframes encAuraDrift {
+  0% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.7; }
+  100% { transform: translate3d(28px, 22px, 0) scale(1.18); opacity: 1; }
+}
+.enc-slide { z-index: 1; }
+.enc-hero-card {
+  width: 100%;
+  max-width: 360px;
+  margin: 0 auto;
+  padding: 28px 22px 24px;
+  border-radius: 30px;
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.025) 100%);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 28%, rgba(255, 255, 255, 0.1));
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  position: relative;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.enc-kicker-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--md-sys-color-primary) 18%, rgba(255, 255, 255, 0.05));
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 35%, transparent);
+  color: var(--md-sys-color-primary);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.enc-num-glow {
+  text-shadow: 0 0 36px color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent);
+}
+.enc-stat-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.enc-stat-chip {
+  padding: 6px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+}
+.enc-cover-halo {
+  position: relative;
+  display: inline-flex;
+  padding: 6px;
+  border-radius: 26px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent), rgba(255, 255, 255, 0.08));
+  box-shadow: 0 20px 54px color-mix(in srgb, var(--md-sys-color-primary) 32%, rgba(0, 0, 0, 0.6));
+}
+.enc-cover-halo .enc-cover { border-radius: 20px; }
+.enc-sparkle {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--md-sys-color-primary);
+  box-shadow: 0 0 14px 2px var(--md-sys-color-primary);
+  pointer-events: none;
+  z-index: 0;
+  animation: encGlow 3s ease-in-out infinite alternate;
+}
+@keyframes encGlow {
+  0% { transform: scale(0.5); opacity: 0.15; }
+  100% { transform: scale(1.4); opacity: 0.85; }
+}
+.enc-quiz-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 100%;
+  max-width: 340px;
+  margin: 14px auto 0;
+}
+.enc-quiz-btn {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.055);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.enc-quiz-thumb { width: 40px; height: 40px; border-radius: 10px; object-fit: cover; flex: none; }
+.enc-quiz-meta { flex: 1; min-width: 0; }
+.enc-quiz-meta b, .enc-quiz-meta small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.enc-quiz-meta small { opacity: 0.7; font-weight: 400; font-size: 11.5px; }
+.enc-quiz-marker { width: 24px; height: 24px; border-radius: 50%; background: rgba(255,255,255,0.08); display: grid; place-items: center; font-size: 12px; font-weight: 700; flex: none; }
+.enc-quiz-btn.correct { background: rgba(46, 125, 50, 0.42) !important; border-color: #81c784 !important; color: #e8f5e9 !important; box-shadow: 0 0 20px rgba(129, 199, 132, 0.35) !important; }
+.enc-quiz-btn.wrong { background: rgba(198, 40, 40, 0.38) !important; border-color: #e57373 !important; color: #ffebee !important; }
+.enc-albums-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 100%; max-width: 360px; margin: 14px auto 0; }
+.enc-album-item { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 10px 8px; border-radius: 18px; background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.08); }
+.enc-album-cover { width: 100%; aspect-ratio: 1 / 1; border-radius: 12px; object-fit: cover; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45); }
+.enc-album-title { font-size: 11px; font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.enc-album-artist { font-size: 10px; color: rgba(255,255,255,0.65); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.riff-beta-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+  line-height: 1.2;
+}
+
+/* ---------- Noctra Liquid Glass (strictly on 4 blocks: playbar, sidebar, search box, source selector) ---------- */
+:root {
+  --lg-blur: 20px;
+  --lg-sat: 195%;
+  --lg-bright: 1.08;
+  --lg-rim-opacity: 0.58;
+  --lg-surface-alpha: 0.09;
+  --lg-inner-glow: 0.22;
+  --lg-refraction-scale: 18;
+  --lg-accent-rgb: 168, 85, 247;
+}
+#lg-ambient-stage {
+  display: none;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+body.liquid-glass #lg-ambient-stage {
+  display: block;
+}
+#lg-ambient-stage .lg-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(70px);
+  opacity: 0.42;
+  will-change: transform;
+}
+#lg-ambient-stage .lg-orb-1 {
+  width: 340px;
+  height: 340px;
+  top: -70px;
+  left: 6%;
+  background: color-mix(in srgb, var(--md-sys-color-primary, #a855f7) 60%, transparent);
+  animation: lgOrbDriftA 16s ease-in-out infinite alternate;
+}
+#lg-ambient-stage .lg-orb-2 {
+  width: 390px;
+  height: 390px;
+  top: 32%;
+  right: 4%;
+  background: color-mix(in srgb, var(--md-sys-color-tertiary, var(--md-sys-color-primary, #6366f1)) 52%, transparent);
+  animation: lgOrbDriftB 20s ease-in-out infinite alternate;
+}
+#lg-ambient-stage .lg-orb-3 {
+  width: 350px;
+  height: 350px;
+  bottom: 4%;
+  left: 22%;
+  background: color-mix(in srgb, var(--md-sys-color-secondary, #ec4899) 46%, transparent);
+  animation: lgOrbDriftA 22s ease-in-out infinite alternate-reverse;
+}
+@keyframes lgOrbDriftA {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(55px, -38px, 0) scale(1.14); }
+}
+@keyframes lgOrbDriftB {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(-65px, -50px, 0) scale(1.18); }
+}
+body.liquid-glass .search-box,
+body.liquid-glass .view-search-box,
+body.liquid-glass .settings-search-box,
+body.liquid-glass .platform-pill-switch {
+  position: relative;
+}
+body.liquid-glass .sidebar,
+body.liquid-glass aside#sidebar,
+body.liquid-glass:not(.np-open) .playbar,
+body.liquid-glass:not(.np-open) #playbar,
+body.liquid-glass .search-box,
+body.liquid-glass .view-search-box,
+body.liquid-glass .settings-search-box,
+body.liquid-glass .platform-pill-switch {
+  background-color: rgba(255, 255, 255, 0.04) !important;
+  background-image:
+    radial-gradient(300px circle at var(--px, 50%) var(--py, -15%), rgba(255, 255, 255, calc(var(--lg-inner-glow, 0.22) * var(--glare-opacity, 0.35))), rgba(var(--lg-accent-rgb, 168, 85, 247), calc(var(--lg-inner-glow, 0.22) * 0.32 * var(--glare-opacity, 0.35))) 42%, transparent 74%),
+    linear-gradient(135deg, rgba(255, 255, 255, calc(var(--lg-surface-alpha, 0.09) * 1.45)) 0%, rgba(255, 255, 255, calc(var(--lg-surface-alpha, 0.09) * 0.45)) 48%, rgba(var(--lg-accent-rgb, 168, 85, 247), calc(var(--lg-surface-alpha, 0.09) * 0.7)) 100%) !important;
+  -webkit-backdrop-filter: blur(var(--lg-blur, 20px)) saturate(var(--lg-sat, 195%)) brightness(var(--lg-bright, 1.08)) !important;
+  backdrop-filter: url(#noctra-liquid-refraction) blur(var(--lg-blur, 20px)) saturate(var(--lg-sat, 195%)) brightness(var(--lg-bright, 1.08)) !important;
+  box-shadow:
+    0 20px 50px -12px rgba(0, 0, 0, 0.62),
+    0 0 28px -8px rgba(var(--lg-accent-rgb, 168, 85, 247), 0.22),
+    inset 0 1.5px 1.5px 0 rgba(255, 255, 255, calc(var(--lg-rim-opacity, 0.58) * 0.9)),
+    inset 0 -1.5px 2px 0 rgba(var(--lg-accent-rgb, 168, 85, 247), calc(var(--lg-rim-opacity, 0.58) * 0.55)),
+    inset 0 0 26px 0 rgba(255, 255, 255, calc(var(--lg-inner-glow, 0.22) * 0.45)) !important;
+  border-color: transparent !important;
+}
+body.liquid-glass .sidebar::before,
+body.liquid-glass aside#sidebar::before,
+body.liquid-glass:not(.np-open) .playbar::before,
+body.liquid-glass:not(.np-open) #playbar::before,
+body.liquid-glass .search-box::before,
+body.liquid-glass .view-search-box::before,
+body.liquid-glass .settings-search-box::before,
+body.liquid-glass .platform-pill-switch::before {
+  content: "" !important;
+  position: absolute !important;
+  inset: 0 !important;
+  border-radius: inherit !important;
+  padding: 1.25px !important;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, calc(var(--lg-rim-opacity, 0.58) * 1.15)) 0%,
+    rgba(255, 255, 255, calc(var(--lg-rim-opacity, 0.58) * 0.18)) 38%,
+    rgba(var(--lg-accent-rgb, 168, 85, 247), calc(var(--lg-rim-opacity, 0.58) * 0.75)) 78%,
+    rgba(255, 255, 255, calc(var(--lg-rim-opacity, 0.58) * 0.9)) 100%
+  ) !important;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0) !important;
+  -webkit-mask-composite: xor !important;
+  mask-composite: exclude !important;
+  pointer-events: none !important;
+  z-index: 2 !important;
+}
+
+body.liquid-glass .platform-pill-switch .platform-btn {
+  background: transparent !important;
+  color: rgba(255, 255, 255, 0.68) !important;
+  transition: background 0.22s ease, box-shadow 0.22s ease, color 0.22s ease !important;
+}
+
+body.liquid-glass .platform-pill-switch .platform-btn.active {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.12) 100%) !important;
+  color: #ffffff !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.1),
+    0 2px 8px rgba(0, 0, 0, 0.22) !important;
+}
+
+body.theme-light.liquid-glass .platform-pill-switch .platform-btn {
+  color: rgba(15, 23, 42, 0.62) !important;
+}
+
+body.theme-light.liquid-glass .platform-pill-switch .platform-btn.active {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.52) 100%) !important;
+  color: rgba(15, 23, 42, 0.96) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 2px 8px rgba(0, 0, 0, 0.08) !important;
+}

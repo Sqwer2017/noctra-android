@@ -6,11 +6,14 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.media.AudioManager;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
@@ -82,8 +85,8 @@ public class MediaControlsPlugin extends Plugin {
     // vivo, OPPO and Xiaomi islands don't run the Live Update's clock; they show its short text, so that's the title
     static final boolean ISLAND_SHOWS_TEXT = "vivo".equals(VENDOR) || "oplus".equals(VENDOR) || "xiaomi".equals(VENDOR);
     static final int ART_SIZE = 320;
-    // paused: CPU and Wi-Fi are let go after this
-    static final long LOCK_RELEASE_MS = 15_000;
+    // paused: CPU and Wi-Fi are let go after this (30s covers screen-off track transitions)
+    static final long LOCK_RELEASE_MS = 30_000;
     // re-taken on every update while playing; only a page that stopped talking lets it run out
     static final long WAKE_LOCK_MS = 30 * 60 * 1000;
 
@@ -102,10 +105,14 @@ public class MediaControlsPlugin extends Plugin {
     private String artworkUrl = "";
     private Bitmap artwork;
     // the extra buttons beside previous / next (Android 13+: in the quick-settings and lock-screen player)
+    static final String CUSTOM_FAVORITE = "io.github.sqwer2017.noctra.FAVORITE";
     static final String CUSTOM_SHUFFLE = "io.github.sqwer2017.noctra.SHUFFLE";
     static final String CUSTOM_REPEAT = "io.github.sqwer2017.noctra.REPEAT";
+    private boolean favorite;
     private boolean shuffle;
     private String repeat = "off"; // "off", "all" (the playlist) or "one" (the song)
+    private BroadcastReceiver noisyReceiver;
+    private boolean noisyRegistered;
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -146,10 +153,28 @@ public class MediaControlsPlugin extends Plugin {
             @Override public void onSkipToPrevious() { start("prev"); }
             @Override public void onSeekTo(long pos) { send("seek", pos / 1000.0); }
             @Override public void onCustomAction(String action, android.os.Bundle extras) {
-                if (CUSTOM_SHUFFLE.equals(action)) send("shuffle", -1);
+                if (CUSTOM_FAVORITE.equals(action)) send("favorite", -1);
+                else if (CUSTOM_SHUFFLE.equals(action)) send("shuffle", -1);
                 else if (CUSTOM_REPEAT.equals(action)) send("repeat", -1);
             }
         });
+
+        // Auto-pause immediately when wired headphones are unplugged or Bluetooth audio disconnects
+        noisyReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent != null && AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) {
+                    if (playing || nowPlaying) {
+                        send("pause", -1);
+                    }
+                }
+            }
+        };
+        try {
+            IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+            ContextCompat.registerReceiver(ctx, noisyReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
+            noisyRegistered = true;
+        } catch (Exception ignored) {}
     }
 
     // the repeat button: dim when off, lit for the playlist, lit with a 1 for the song
@@ -192,6 +217,7 @@ public class MediaControlsPlugin extends Plugin {
         nowPlaying = Boolean.TRUE.equals(call.getBoolean("playing", false));
         boolean loading = !nowPlaying && Boolean.TRUE.equals(call.getBoolean("loading", false));
         rate = call.getFloat("rate", 1f);
+        favorite = Boolean.TRUE.equals(call.getBoolean("favorite", false));
         shuffle = Boolean.TRUE.equals(call.getBoolean("shuffle", false));
         repeat = call.getString("repeat", "off");
         if (!"all".equals(repeat) && !"one".equals(repeat)) repeat = "off";
@@ -220,10 +246,13 @@ public class MediaControlsPlugin extends Plugin {
                 .setState(nowPlaying ? PlaybackStateCompat.STATE_PLAYING
                                 : loading ? PlaybackStateCompat.STATE_BUFFERING : PlaybackStateCompat.STATE_PAUSED,
                         positionMs, nowPlaying ? rate : 0f)
-                // shuffle goes left of "previous", repeat right of "next"; lit when on
+                // Favorite heart goes left of "previous", Repeat goes right of "next" (plus Shuffle)
+                .addCustomAction(new PlaybackStateCompat.CustomAction.Builder(CUSTOM_FAVORITE,
+                        favorite ? "Remove from favorites" : "Add to favorites",
+                        favorite ? R.drawable.ic_favorite_on : R.drawable.ic_favorite_off).build())
+                .addCustomAction(new PlaybackStateCompat.CustomAction.Builder(CUSTOM_REPEAT, repeatLabel(), repeatIcon()).build())
                 .addCustomAction(new PlaybackStateCompat.CustomAction.Builder(CUSTOM_SHUFFLE,
                         shuffle ? "Shuffle on" : "Shuffle off", shuffle ? R.drawable.ic_shuffle_on : R.drawable.ic_shuffle_off).build())
-                .addCustomAction(new PlaybackStateCompat.CustomAction.Builder(CUSTOM_REPEAT, repeatLabel(), repeatIcon()).build())
                 .build());
         session.setActive(true);
         refreshNotification();
@@ -435,13 +464,14 @@ public class MediaControlsPlugin extends Plugin {
                 .setShowWhen(false)
                 .setSilent(true)
                 .setOngoing(playing)
-                // Android 12 and older draw these buttons themselves; newer versions use the session's
-                .addAction(shuffle ? R.drawable.ic_shuffle_on : R.drawable.ic_shuffle_off, shuffle ? "Shuffle on" : "Shuffle off",
-                        PlaybackService.intent(ctx, PlaybackService.ACTION_SHUFFLE, 5))
-                .addAction(android.R.drawable.ic_media_previous, "Previous", PlaybackService.intent(ctx, PlaybackService.ACTION_PREV, 1))
-                .addAction(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, playing ? "Pause" : "Play",
+                // Custom Noctra icons + Favorite heart action
+                .addAction(favorite ? R.drawable.ic_favorite_on : R.drawable.ic_favorite_off,
+                        favorite ? "Remove from favorites" : "Add to favorites",
+                        PlaybackService.intent(ctx, PlaybackService.ACTION_FAVORITE, 8))
+                .addAction(R.drawable.ic_noctra_prev, "Previous", PlaybackService.intent(ctx, PlaybackService.ACTION_PREV, 1))
+                .addAction(playing ? R.drawable.ic_noctra_pause : R.drawable.ic_noctra_play, playing ? "Pause" : "Play",
                         PlaybackService.intent(ctx, PlaybackService.ACTION_TOGGLE, 2))
-                .addAction(android.R.drawable.ic_media_next, "Next", PlaybackService.intent(ctx, PlaybackService.ACTION_NEXT, 3))
+                .addAction(R.drawable.ic_noctra_next, "Next", PlaybackService.intent(ctx, PlaybackService.ACTION_NEXT, 3))
                 .addAction(repeatIcon(), repeatLabel(), PlaybackService.intent(ctx, PlaybackService.ACTION_REPEAT, 6))
                 .setStyle(new androidx.media.app.NotificationCompat.MediaStyle()
                         .setMediaSession(session.getSessionToken())
@@ -557,8 +587,8 @@ public class MediaControlsPlugin extends Plugin {
                 .setRequestPromotedOngoing(true)
                 .setTimeoutAfter(Math.max(60_000, s.expires - System.currentTimeMillis()))
                 // only shown while playing, so the middle button is always "pause"
-                .addAction(android.R.drawable.ic_media_pause, "Pause", PlaybackService.intent(ctx, PlaybackService.ACTION_TOGGLE, 2))
-                .addAction(android.R.drawable.ic_media_next, "Next", PlaybackService.intent(ctx, PlaybackService.ACTION_NEXT, 3));
+                .addAction(R.drawable.ic_noctra_pause, "Pause", PlaybackService.intent(ctx, PlaybackService.ACTION_TOGGLE, 2))
+                .addAction(R.drawable.ic_noctra_next, "Next", PlaybackService.intent(ctx, PlaybackService.ACTION_NEXT, 3));
         if (s.shortText != null) b.setShortCriticalText(s.shortText);
         // the chip runs the clock itself; nothing is posted for it each second
         if (s.clockBase > 0) b.setShowWhen(true).setWhen(s.clockBase).setUsesChronometer(true);
@@ -659,6 +689,10 @@ public class MediaControlsPlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        if (noisyRegistered && noisyReceiver != null) {
+            try { getContext().unregisterReceiver(noisyReceiver); } catch (Exception ignored) {}
+            noisyRegistered = false;
+        }
         shutdown();
         if (session != null) session.release();
         artLoader.shutdownNow();

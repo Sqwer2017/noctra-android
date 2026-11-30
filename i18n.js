@@ -113,8 +113,31 @@
   function lookup(key) {
     if (!translatable(key)) return undefined;
     const tr = dict.get(key);
-    if (tr === undefined) want(key);
-    return tr;
+    if (tr !== undefined) return tr;
+    if (lang === 'ru') {
+      const p = ruPattern(key);
+      if (p !== undefined) return p;
+    }
+    want(key);
+    return undefined;
+  }
+
+  function ruPattern(key) {
+    let m;
+    if ((m = /^Because you listen to (.+)$/i.exec(key))) return `Потому что вы слушаете ${m[1]}`;
+    if ((m = /^Artists similar to (.+)$/i.exec(key))) return `Похожие на ${m[1]}`;
+    if ((m = /^More like (.+)$/i.exec(key))) return `Похожее на ${m[1]}`;
+    if ((m = /^Top (\d+) (.+)$/i.exec(key))) return `Топ ${m[1]} ${m[2]}`;
+    if ((m = /^Top ([A-Za-z &/-]+)$/i.exec(key))) {
+      const sub = RU_BUILTIN[m[1]] || m[1];
+      return `Топ: ${sub}`;
+    }
+    if ((m = /^(\d+)\s+tracks?\s*·\s*(\d+)\s+plays?$/i.exec(key))) return `${m[1]} трек. · ${m[2]} воспр.`;
+    if ((m = /^(\d+)\s+tracks?\s+saved$/i.exec(key))) return `Сохранено треков: ${m[1]}`;
+    if ((m = /^(\d+)\s+tracks?$/i.exec(key))) return `${m[1]} трек.`;
+    if ((m = /^(\d+)\s+songs?$/i.exec(key))) return `${m[1]} трек.`;
+    if ((m = /^(\d+)\s+plays?$/i.exec(key))) return `${m[1]} воспр.`;
+    return undefined;
   }
   // text found on the page: numbers in it become slots
   function render(src) {
@@ -355,11 +378,209 @@
       } catch (e) {}
     }, 1500);
   }
+  const RU_BUILTIN = {
+    'Search': 'Поиск',
+    'Search songs, artists…': 'Поиск песен, артистов…',
+    'Search tracks, artists, or albums...': 'Поиск треков, артистов или альбомов...',
+    'Search settings...': 'Поиск настроек...',
+    'Search favorites...': 'Поиск в избранном...',
+    'Search my files...': 'Поиск в моих файлах...',
+    'Search in playlist...': 'Поиск в плейлисте...',
+    'Discover': 'Главная',
+    'Home': 'Главная',
+    'Favorites': 'Избранное',
+    'History': 'История',
+    'Settings': 'Настройки',
+    'Albums': 'Альбомы',
+    'Artists': 'Артисты',
+    'My files': 'Мои файлы',
+    'Local': 'Мои файлы',
+    'Playlists': 'Плейлисты',
+    'Presets': 'Пресеты',
+    'Queue': 'Очередь',
+    'Now playing': 'Сейчас играет',
+    'Next up': 'Далее в очереди',
+    'Recently played': 'Недавние',
+    'No track playing': 'Ничего не играет',
+    'Select a track to listen': 'Выберите трек',
+    'Account': 'Аккаунт',
+    'Your genres': 'Ваши жанры',
+    'Genres': 'Жанры',
+    'For you': 'Для вас',
+    'Made for you': 'Для вас',
+    'Trending now': 'Сейчас в тренде',
+    'Your artists': 'Ваши артисты',
+    'Your playlists': 'Ваши плейлисты',
+    'On repeat': 'На повторе',
+    'Jump back in': 'Недавно слушали',
+    'Liked songs': 'Любимые треки',
+    'Discovery of the day': 'Открытие дня',
+    'Daily pick': 'Выбор дня',
+    'Pick of the day': 'Выбор дня',
+    'Random artist': 'Случайный артист',
+    'Another artist': 'Другой артист',
+    'Artist profile': 'Профиль артиста',
+    'From your library': 'Из вашей библиотеки',
+    'Popular in your library': 'Популярное в вашей библиотеке',
+    'All artist tracks': 'Все треки артиста',
+    'Tracks played most often': 'Часто прослушиваемые треки',
+    'Listen': 'Слушать',
+    'Play': 'Слушать',
+    'Week': 'Неделя',
+    'Month': 'Месяц',
+    'All time': 'Всё время',
+    'All': 'Все',
+    'Songs': 'Треки',
+    'Tracks': 'Треки',
+    'Top result': 'Лучший результат',
+    'Popular Songs': 'Популярные треки',
+    'New mixes': 'Обновить миксы',
+    'Radio': 'Радио',
+    'Start radio': 'Запустить радио',
+    'Interface': 'Интерфейс',
+    'Theme': 'Тема',
+    'Appearance': 'Внешний вид',
+    'Playback': 'Воспроизведение',
+    'Integrations': 'Интеграции',
+    'Storage': 'Хранилище',
+    'Advanced': 'Расширенные',
+    'About': 'О приложении',
+    'Profiles': 'Профили',
+    'Transparency': 'Прозрачность',
+    'Colors': 'Цвета',
+    'Background': 'Фон',
+    'Liquid Glass': 'Жидкое стекло',
+    'iOS-style refractive lens, specular rim highlights, and dynamic glare on mini player, sidebar, search bar, and source selector': 'Эффект линзы iOS с преломлением, зеркальной кромкой и живым бликом для мини-плеера, меню, поиска и выбора источника',
+    'Feedback': 'Обратная связь',
+    'Report bugs, suggest features, or contact support': 'Сообщить об ошибке, предложить идею или связаться с поддержкой',
+    'Telegram Bot': 'Telegram-бот',
+    'GitHub Issues': 'GitHub Issues',
+    'Updates': 'Обновления',
+    'Checks for new builds automatically': 'Проверяет новые сборки автоматически',
+    'Check now': 'Проверить',
+    'Diagnostics': 'Диагностика',
+    'Copy diagnostics': 'Скопировать диагностику',
+    'Logs': 'Логи',
+    'Open logs folder': 'Открыть папку логов',
+    'Legal': 'Правовая информация',
+    'Read': 'Открыть',
+    'Share error log': 'Поделиться логом ошибок',
+    'If something breaks, send this so it can be fixed.': 'Если что-то сломается, отправьте лог для исправления.',
+    'Share': 'Поделиться',
+    'Play in the background': 'Воспроизведение в фоне',
+    'Allow': 'Разрешить',
+    'Song storage limit': 'Лимит кэша треков',
+    'Lock screen & Dynamic Island': 'Экран блокировки и уведомления',
+    'Interface language': 'Язык интерфейса',
+    'Theme mode': 'Режим темы',
+    'Light': 'Светлая',
+    'Dark': 'Тёмная',
+    'Auto (album)': 'Авто (обложка)',
+    'Palette style': 'Стиль палитры',
+    'Accent color': 'Акцентный цвет',
+    'Custom': 'Свой',
+    'Classic': 'Классика',
+    'Tonal spot': 'Тональный акцент',
+    'Expressive': 'Выразительный',
+    'Vibrant': 'Яркий',
+    'Neutral': 'Нейтральный',
+    'Hue': 'Оттенок',
+    'Intensity': 'Насыщенность',
+    'Apply intensity to background': 'Применять насыщенность к фону',
+    'Tint background and surface panels with the accent color and intensity': 'Окрашивать фон и панели в акцентный цвет',
+    'Brightness': 'Яркость',
+    'Highlight buttons': 'Выделять главные кнопки',
+    'Fill the main button of each screen with the accent color': 'Заливать главную кнопку каждого экрана акцентным цветом',
+    'Interface opacity': 'Прозрачность интерфейса',
+    'Text opacity': 'Прозрачность текста',
+    'Glass blur': 'Матовое размытие',
+    'Glass blur strength': 'Сила размытия',
+    'Light refraction': 'Преломление света',
+    'Optical lens edge distortion': 'Оптическое искажение на краях стекла',
+    'Specular gloss': 'Глянец и блики',
+    'Edge specular reflection & catchlight': 'Зеркальная кромка и живой блик',
+    'Glass transparency': 'Прозрачность стекла',
+    'Surface translucency level': 'Уровень прозрачности поверхности',
+    'Liquid blur': 'Размытие стекла',
+    'Color saturation': 'Насыщенность цвета',
+    'Reset glass settings': 'Сбросить настройки стекла',
+    'Reset': 'Сбросить',
+    'Default': 'По умолчанию',
+    'Cover background': 'Фон из обложки',
+    'Download': 'Скачать',
+    'Download all': 'Скачать всё',
+    'Select': 'Выбрать',
+    'Cancel': 'Отмена',
+    'Save': 'Сохранить',
+    'Close': 'Закрыть',
+    'Done': 'Готово',
+    'Next': 'Далее',
+    'Skip tour': 'Пропустить',
+    'Side menu': 'Боковое меню',
+    'Player': 'Плеер',
+    'Your profile': 'Ваш профиль',
+    'Find songs, artists and albums here.': 'Здесь можно искать треки, артистов и альбомы.',
+    'Swipe from the left edge or tap this tab to open Home, Favorites, History and Settings.': 'Свайпните с левого края или нажмите сюда, чтобы открыть меню.',
+    'Tap the mini player to open Now Playing, lyrics and the queue.': 'Нажмите на мини-плеер, чтобы открыть экран плеера, текст и очередь.',
+    'Your profile and account live at the top of the side menu.': 'Ваш профиль и аккаунт находятся вверху бокового меню.',
+    'You listened for': 'Вы слушали',
+    'Your #1 song': 'Ваш трек #1',
+    'Your top songs': 'Ваши главные треки',
+    'Top songs': 'Топ треков',
+    'Top artists': 'Топ артистов',
+    'You listened on': 'Дней с музыкой',
+    'Play my top songs': 'Слушать мой топ',
+    'Because you listen to {0}': 'Потому что вы слушаете {0}',
+    'Top {0}': 'Топ {0}',
+    '{0} plays of {1} different songs': '{0} прослушиваний · {1} разных песен',
+    '{0} songs': '{0} треков',
+    '{0} song': '{0} трек',
+    '{0} tracks': '{0} треков',
+    '{0} track': '{0} трек',
+    '{0} plays': '{0} прослушиваний',
+    '{0} play': '{0} прослушивание',
+    '{0} tracks saved': 'Сохранено треков: {0}',
+    '{0} minute': '{0} минута',
+    '{0} minutes': '{0} минут',
+    '{0} day': '{0} день',
+    '{0} days': '{0} дней',
+    'Longest streak: {0} day in a row': 'Рекорд подряд: {0} день',
+    'Longest streak: {0} days in a row': 'Рекорд подряд: {0} дн.',
+    'Start': 'Начать',
+    'untitled': 'без названия',
+    'Untitled': 'Без названия',
+    'My wave': 'Моя волна',
+    'Based on your taste': 'На основе ваших вкусов',
+    'Add to playlist': 'Добавить в плейлист',
+    'Add to queue': 'Добавить в очередь',
+    'Share link': 'Поделиться ссылкой',
+    'Rename track': 'Переименовать трек',
+    'Block track': 'Заблокировать трек',
+    'Block artist': 'Заблокировать артиста',
+    'Open artist': 'Открыть артиста',
+    'Open album': 'Открыть альбом',
+    'Follow': 'Подписаться',
+    'Following': 'Вы подписаны',
+    'Clear history': 'Очистить историю',
+    'Clear queue': 'Очистить очередь',
+    'Download track': 'Скачать трек',
+    'Share this song': 'Поделиться треком',
+  };
+
+  const RU_FORCED_OVERRIDES = new Set(['Hue', 'Side menu', 'Bottom bar']);
+  function seedBuiltin() {
+    if (lang !== 'ru') return;
+    for (const [src, tr] of Object.entries(RU_BUILTIN)) {
+      if (!dict.has(src) || RU_FORCED_OVERRIDES.has(src)) learn(src, tr);
+    }
+  }
+
   function loadSnap() {
     try {
       const s = JSON.parse(read(SNAP) || 'null');
       if (s && s.lang === lang && s.dict && typeof s.dict === 'object') for (const [src, tr] of Object.entries(s.dict)) learn(src, tr);
     } catch (e) {}
+    seedBuiltin();
   }
 
   function setRootAttrs() {

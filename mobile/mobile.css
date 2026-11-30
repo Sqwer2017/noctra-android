@@ -3,23 +3,42 @@
    Tapping the mini player opens the now-playing sheet (the desktop drawer, full screen) and the
    player bar expands into full transport controls at the bottom of that sheet. */
 
-html.is-mobile, html.is-mobile body {
-  height: 100dvh !important;
-  max-height: 100dvh !important;
-  overflow: hidden !important;
-}
 html.is-mobile {
+  width: 100% !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  overflow: hidden !important;
+  --mobile-zoom: 1;
+  --vw: calc(100vw / var(--mobile-zoom, 1));
+  --vh: calc(100vh / var(--mobile-zoom, 1));
   --tabbar-h: 56px;
   --mini-h: 64px;
   /* iOS reports insets through env(); Capacitor on Android injects --safe-area-inset-* instead
      (older Android WebViews report env() as 0), so take whichever is larger */
-  --safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
-  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+  --safe-top: calc(max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px)) / var(--mobile-zoom, 1));
+  --safe-bottom: calc(max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)) / var(--mobile-zoom, 1));
   --chrome-bottom: calc(var(--tabbar-h) + var(--mini-h) + var(--safe-bottom) + 12px);
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
 }
+@supports (height: 100dvh) {
+  html.is-mobile {
+    --vh: calc(100dvh / var(--mobile-zoom, 1));
+  }
+}
 html.is-mobile body {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: auto !important;
+  bottom: auto !important;
+  width: var(--vw) !important;
+  height: var(--vh) !important;
+  max-height: var(--vh) !important;
+  transform-origin: 0 0 !important;
+  transform: scale(var(--mobile-zoom, 1)) !important;
+  contain: layout style !important;
+  overflow: hidden !important;
   display: flex !important;
   flex-direction: column !important;
   overscroll-behavior: none;
@@ -111,8 +130,25 @@ html.is-mobile .mobile-dock {
   position: relative !important;
   z-index: 3200 !important;
   padding-bottom: var(--safe-bottom) !important;
-  background: var(--md-sys-color-surface-container-solid, #1E1F22) !important;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  background: transparent !important;
+  border-top: none !important;
+  box-shadow: none !important;
+  pointer-events: none;
+}
+html.is-mobile .mobile-dock > * {
+  pointer-events: auto;
+}
+
+/* Task 1: hide dock when both sidebar and miniplayer are invisible */
+html.is-mobile .mobile-dock.hidden { display: none !important; }
+/* Task 2: sidebar above miniplayer when side nav is open */
+html.is-mobile.mobile-side-nav-open .sidebar { z-index: 3500 !important; }
+/* Task 3: disable touch drag on volume sliders (use +/- buttons instead) */
+@media (pointer: coarse) {
+  #audio-settings-modal input[type="range"],
+  .audio-menu-card input[type="range"],
+  #volume-slider,
+  .volume-slider { pointer-events: none; }
 }
 
 /* ---------- tab bar (the rail / BottomNavBar) ---------- */
@@ -145,7 +181,7 @@ html.is-mobile .rail-divider,
 html.is-mobile #btn-toggle-presets-drawer { display: none !important; }
 html.is-mobile .nav-item,
 html.is-mobile .rail-icon-btn { width: 52px !important; height: 44px !important; border-radius: 22px !important; }
-/* Riff's rail turned sideways: the active tab's icon sits in a filled primary pill (in on-primary),
+/* Noctra's rail turned sideways: the active tab's icon sits in a filled primary pill (in on-primary),
    the same spring press as the desktop rail */
 html.is-mobile .nav-item.active { background: transparent !important; }
 html.is-mobile .sidebar .nav-indicator { width: 44px !important; height: 32px !important; border-radius: 16px !important; }
@@ -234,7 +270,7 @@ html.is-mobile #right-panel::before {
 }
 html.is-mobile .cover-container,
 html.is-mobile .right-panel-cover,
-html.is-mobile .right-panel-cover-fallback { width: min(72vw, 300px) !important; height: min(72vw, 300px) !important; }
+html.is-mobile .right-panel-cover-fallback { width: min(calc(0.72 * var(--vw)), 300px) !important; height: min(calc(0.72 * var(--vw)), 300px) !important; }
 
 /* with the sheet open the player bar becomes full controls docked at its bottom */
 html.is-mobile body.np-open .playbar {
@@ -280,8 +316,13 @@ html.is-mobile .settings-view { padding: 24px 4px !important; }
 html.is-mobile .settings-layout { align-items: stretch !important; }
 html.is-mobile .setting-item-top:has(> #icon-pack-dropdown) { flex-wrap: wrap !important; }
 html.is-mobile #icon-pack-dropdown { flex: 1 1 100% !important; width: auto !important; }
+html.is-mobile .modal-backdrop {
+  width: 100% !important;
+  height: 100% !important;
+  inset: 0 !important;
+}
 html.is-mobile .settings-card,
-html.is-mobile .modal-backdrop > * { max-width: calc(100vw - 24px) !important; }
+html.is-mobile .modal-backdrop > * { max-width: calc(var(--vw) - 24px) !important; max-height: calc(var(--vh) - var(--safe-top) - var(--safe-bottom) - 24px) !important; }
 html.is-mobile .track-row { padding: 8px 6px !important; gap: 12px !important; }
 html.is-mobile .track-row-index { display: none !important; }
 html.is-mobile .chips-row, html.is-mobile .genre-chips { overflow-x: auto !important; flex-wrap: nowrap !important; }
@@ -312,13 +353,13 @@ html.is-mobile #rail-drawer:not(.hidden) { display: flex !important; flex-direct
 html.is-mobile #rail-drawer:not(.hidden) {
   position: fixed !important; width: auto !important; left: 8px !important; right: 8px !important; top: auto !important;
   bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 8px) !important;
-  min-height: 45vh !important; max-height: 70vh !important; border-radius: 24px !important; transform: none !important;
+  min-height: calc(0.45 * var(--vh)) !important; max-height: calc(0.70 * var(--vh)) !important; border-radius: 24px !important; transform: none !important;
 }
 html.is-mobile #rail-drawer .playlists-list { flex: 1 1 auto; overflow-y: auto; }
 html.is-mobile #rail-drawer:not(.hidden) {
-  width: calc(100vw - 16px) !important; max-width: none !important; min-width: 0 !important;
+  width: calc(var(--vw) - 16px) !important; max-width: none !important; min-width: 0 !important;
   bottom: calc(var(--tabbar-h) + var(--mini-h) + var(--safe-bottom) + 14px) !important;
-  min-height: 40vh !important; max-height: 60vh !important;
+  min-height: calc(0.40 * var(--vh)) !important; max-height: calc(0.60 * var(--vh)) !important;
 }
 html.is-mobile #rail-drawer .playlists-list:empty::after {
   content: 'No playlists yet. Tap + to make one, or use + on any song.';
@@ -348,7 +389,7 @@ html.is-mobile .slider-ticks i.major:not(:first-child):not(:last-child) > span {
 /* ---------- Now Playing sheet: a solid screen of its own (no Home bleeding through) ---------- */
 html.is-mobile #right-panel {
   background:
-    linear-gradient(180deg, color-mix(in srgb, var(--np-c1) 38%, transparent) 0%, color-mix(in srgb, var(--np-c2) 16%, transparent) 50%, transparent 82%),
+    linear-gradient(180deg, color-mix(in srgb, var(--np-c1, var(--md-sys-color-primary)) 26%, transparent) 0%, color-mix(in srgb, var(--np-c2, var(--md-sys-color-primary)) 22%, transparent) 100%),
     var(--md-sys-color-surface-container-low-solid, #1A1B1E) !important;
   -webkit-backdrop-filter: none !important; backdrop-filter: none !important; border: none !important;
   padding-bottom: calc(var(--safe-bottom) + 236px) !important;
@@ -394,7 +435,16 @@ html.is-mobile #right-panel .lyrics-container {
   -webkit-mask-image: linear-gradient(transparent, #000 8%, #000 86%, transparent);
   mask-image: linear-gradient(transparent, #000 8%, #000 86%, transparent);
 }
-html.is-mobile body.np-open .playbar { background: linear-gradient(transparent, var(--md-sys-color-surface-container-low-solid, #1A1B1E) 22%) !important; }
+html.is-mobile body.np-open .playbar,
+html.is-mobile body.np-open #playbar {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  border: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
 
 /* ---------- popups: opaque cards that fit the phone ---------- */
 html.is-mobile .modal-backdrop {
@@ -532,7 +582,7 @@ html.is-mobile .artist-tracks-title { font-size: 20px; }
 html.is-mobile :is(.artist-albums-grid, .saved-albums-grid) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 html.is-mobile .artist-bio-modal-body { max-height: calc(100vh - 380px - var(--safe-top) - var(--safe-bottom)); }
 
-/* ---------- Riff 43 library pages on phones: Albums tab, sort menu, Spotify-style home ---------- */
+/* ---------- Noctra library pages on phones: Albums tab, sort menu, Spotify-style home ---------- */
 /* a tab switched off in Settings (Albums, My files) leaves no gap in the tab bar */
 html.is-mobile .nav-item.nav-collapsed { display: none !important; }
 /* seven tabs (Albums on) still fit a 360px wide phone */
@@ -561,7 +611,7 @@ html.is-mobile .fav-artist-name { max-width: 112px; }
 html.is-mobile .fav-artist-hover { display: none !important; }
 html.is-mobile .daily-mix-feedback { width: 100%; }
 
-/* Riff 42.3 home hero: title on the left, refresh/play on the right instead of stacked on top of each other */
+/* Noctra home hero: title on the left, refresh/play on the right instead of stacked on top of each other */
 html.is-mobile .home-pane-header { justify-content: space-between; gap: 8px; padding: 0 12px; }
 html.is-mobile .home-pane-header .my-wave-actions { position: static; transform: none; flex: none; }
 html.is-mobile .home-pane-label { min-width: 0; padding: 6px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -572,7 +622,7 @@ html.is-mobile :is(.bg-mesh-layer, #mesh-gradient, .shape-pill, .shape-egg, .sha
 html.is-mobile *, html.is-mobile *::before, html.is-mobile *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 html.is-mobile #visualizer-container, html.is-mobile #mini-visualizer { display: none !important; }
 
-/* Riff 42.3 gave the Now Playing header min-height:0, so in the sheet's column it shrank to a few px and the
+/* Noctra gave the Now Playing header min-height:0, so in the sheet's column it shrank to a few px and the
    lyrics tools (edit / sync / translate / fullscreen / Word) got clipped under the tabs */
 html.is-mobile .right-panel-header { flex-shrink: 0 !important; min-height: max-content !important; margin-bottom: 0 !important; }
 /* the animated M3 cover is desktop-only (see m3cEnabled in app.js) */
@@ -580,7 +630,7 @@ html.is-mobile .setting-item:has(#toggle-m3-cover) { display: none !important; }
 /* the download folder is fixed on phones (Files → Noctra → Downloads on iPhone, Music/Noctra on Android):
    Change and Reset did nothing there */
 html.is-mobile #btn-change-download-folder, html.is-mobile #btn-reset-download-folder { display: none !important; }
-/* mini player cover: Noctra's 48px square inside the bar, not Riff 42.3's 72px one that pokes out above it */
+/* mini player cover: Noctra's 48px square inside the bar, not the old 72px one that pokes out above it */
 html.is-mobile #playbar-artwork-wrapper, html.is-mobile #m3c-wrap { width: 48px !important; height: 48px !important; margin-top: 0 !important; }
 html.is-mobile #playbar-artwork-wrapper { overflow: hidden !important; border-radius: var(--md-shape-corner-s); }
 /* update banner sits just under the status bar on phones */
@@ -675,7 +725,7 @@ html.is-mobile .audio-panel[data-audio-panel="eq"] { display: none !important; }
   html.is-mobile #right-panel .lyric-line.active .lyric-word { color: rgba(255, 255, 255, .38); }
 }
 
-/* ---------- Riff 43 player & look on phones ----------
+/* ---------- Noctra player & look on phones ----------
    no Web Audio graph here (see mobile-ui.js), so the playbar visualizer settings had nothing to draw with;
    the titlebar is the phone's top bar; the download's trim needs ffmpeg, which phones don't have ("Trim best part"
    still works: it only skips through the song while it plays); there is no pointer to hover the karaoke top edge */
@@ -835,17 +885,25 @@ html.is-mobile.mobile-side-nav .rail-action-group {
   margin-top: 3px !important;
 }
 html.is-mobile.mobile-side-nav .nav-item,
-html.is-mobile.mobile-side-nav .rail-icon-btn {
-  width: 62px !important;
-  height: 50px !important;
-  border-radius: 16px !important;
+html.is-mobile.mobile-side-nav .rail-icon-btn,
+html.is-mobile.mobile-side-nav #btn-toggle-playlists-drawer {
+  width: 46px !important;
+  height: 46px !important;
+  min-width: 46px !important;
+  min-height: 46px !important;
+  max-width: 46px !important;
+  max-height: 46px !important;
+  border-radius: 50% !important;
+  overflow: visible !important;
+  box-sizing: border-box !important;
 }
 html.is-mobile.mobile-side-nav .sidebar .nav-indicator {
   width: 46px !important;
-  height: 44px !important;
-  border-radius: 14px !important;
+  height: 46px !important;
+  border-radius: 50% !important;
 }
-html.is-mobile.mobile-side-nav .sidebar .nav-item.active .nav-indicator {
+html.is-mobile.mobile-side-nav .sidebar .nav-item.active .nav-indicator,
+html.is-mobile.mobile-side-nav .sidebar .rail-icon-btn.active {
   background: var(--md-sys-color-primary) !important;
   color: var(--md-sys-color-on-primary) !important;
 }
@@ -878,9 +936,12 @@ html.is-mobile.mobile-side-nav #btn-toggle-presets-drawer { display: none !impor
   background: var(--md-sys-color-background-solid, #121214);
   color: var(--md-sys-color-on-surface);
   overflow: hidden;
+  will-change: transform, opacity;
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
 }
-#mobile-playlists-page.open { display: flex; animation: noxtra-page-in .22s ease both; }
-@keyframes noxtra-page-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+#mobile-playlists-page.open { display: flex; animation: noxtra-page-in .26s cubic-bezier(0.2, 0, 0, 1) both; }
+@keyframes noxtra-page-in { from { opacity: 0; transform: translate3d(0, 14px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
 .mobile-playlists-head {
   display: flex;
   align-items: center;
@@ -1044,18 +1105,23 @@ html.is-mobile .playbar .btn-play-pause {
 }
 html.is-mobile .playbar .control-btn,
 html.is-mobile .playbar .btn-icon-pill { color: color-mix(in srgb, var(--md-sys-color-on-surface) 78%, transparent) !important; }
-html.is-mobile .noctra-mini-wave {
+html.is-mobile .noctra-mini-wave,
+html.is-mobile body:not(.np-open) #noctra-mini-wave {
   position: absolute !important;
-  left: 10px !important;
-  right: 10px !important;
+  inset: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  top: 0 !important;
   bottom: 0 !important;
-  width: calc(100% - 20px) !important;
-  height: 19px !important;
+  width: 100% !important;
+  height: 100% !important;
   display: block !important;
-  z-index: 2 !important;
-  cursor: pointer;
-  touch-action: none;
-  opacity: .96;
+  z-index: 1 !important;
+  pointer-events: none !important;
+  opacity: 0.38 !important;
+  border-radius: inherit !important;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.35) 12%, #000 28%, #000 72%, rgba(0,0,0,0.35) 88%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.35) 12%, #000 28%, #000 72%, rgba(0,0,0,0.35) 88%, transparent 100%);
 }
 html.is-mobile body.np-open .noctra-mini-wave { display: none !important; }
 @supports not (color: color-mix(in srgb, red 50%, transparent)) {
@@ -1305,7 +1371,7 @@ html.is-mobile body.np-profile-open .playbar,
 html.is-mobile body.np-profile-open .titlebar { visibility: hidden !important; }
 
 /* ---------- Noctra PC-style ruler sliders in Settings ---------- */
-html.is-mobile .nu-ruler-item .sl { height: 36px !important; margin-top: 2px; }
+html.is-mobile .nu-ruler-item .sl { height: 36px !important; margin-top: 2px; pointer-events: none !important; touch-action: pan-y !important; }
 html.is-mobile .nu-ruler-item .sl-active,
 html.is-mobile .nu-ruler-item .sl-inactive { display: none !important; }
 html.is-mobile .nu-ruler-item .nu-ruler-ticks {
@@ -1325,7 +1391,7 @@ html.is-mobile .nu-ruler-item .nu-ruler-pointer {
   border-left: 4px solid transparent; border-right: 4px solid transparent;
   border-top: 6px solid var(--md-sys-color-primary); z-index: 3; pointer-events: none;
 }
-html.is-mobile .nu-ruler-item .sl input[type=range] { height: 36px !important; cursor: ew-resize; }
+html.is-mobile .nu-ruler-item .sl input[type=range] { height: 36px !important; pointer-events: none !important; touch-action: pan-y !important; }
 html.is-mobile .nu-ruler-item .sl input[type=range]::-webkit-slider-runnable-track { height: 36px; background: transparent; }
 html.is-mobile .nu-ruler-item .sl input[type=range]::-webkit-slider-thumb { width: 0; height: 0; opacity: 0; }
 html.is-mobile .nu-ruler-item .sl input[type=range]::-moz-range-thumb { width: 0; height: 0; opacity: 0; }
@@ -1535,16 +1601,16 @@ html.is-mobile body.np-open .right-panel-artwork-box {
 }
 html.is-mobile body.np-open .cover-container {
   flex: 0 0 auto !important;
-  width: min(76vw, 310px) !important;
-  height: min(76vw, 310px) !important;
+  width: min(calc(0.76 * var(--vw)), 310px) !important;
+  height: min(calc(0.76 * var(--vw)), 310px) !important;
 }
 html.is-mobile body.np-open .right-panel-meta { flex: 0 0 auto !important; width: 100% !important; }
 html.is-mobile body.np-open:not(.np-lyrics-mode) .right-panel-header { display: none !important; }
 html.is-mobile body.np-open .drawer-tabs { flex: 0 0 auto !important; }
 html.is-mobile body.np-open .lyrics-section { flex: 1 1 auto !important; min-height: 0 !important; }
 html.is-mobile body.np-open.np-lyrics-mode .cover-container {
-  width: min(48vw, 190px) !important;
-  height: min(48vw, 190px) !important;
+  width: min(calc(0.48 * var(--vw)), 190px) !important;
+  height: min(calc(0.48 * var(--vw)), 190px) !important;
 }
 html.is-mobile body.np-open.np-lyrics-mode .right-panel-artwork-box { flex: 0 0 auto !important; justify-content: flex-start !important; }
 html.is-mobile body.np-open.np-lyrics-mode #right-panel { padding-bottom: calc(var(--safe-bottom) + 190px) !important; }
@@ -1984,8 +2050,8 @@ html.is-mobile body.np-open:not(.np-lyrics-mode) #right-panel:not(.lyrics-empty)
 html.is-mobile body.np-open:not(.np-lyrics-mode) #right-panel:not(.lyrics-empty) .cover-container,
 html.is-mobile body.np-open:not(.np-lyrics-mode) #right-panel:not(.lyrics-empty) .right-panel-cover,
 html.is-mobile body.np-open:not(.np-lyrics-mode) #right-panel:not(.lyrics-empty) .right-panel-cover-fallback {
-  width: min(82vw, 306px) !important;
-  height: min(82vw, 306px) !important;
+  width: min(calc(0.82 * var(--vw)), 306px) !important;
+  height: min(calc(0.82 * var(--vw)), 306px) !important;
   border-radius: 26px !important;
   box-shadow:
     0 24px 58px rgba(0, 0, 0, 0.5),
@@ -2087,7 +2153,7 @@ html.is-mobile #playbar .control-btn {
   border-color: transparent !important;
   box-shadow: none !important;
 }
-html.is-mobile #noctra-mini-wave { display: none !important; }
+html.is-mobile body.np-open #noctra-mini-wave { display: none !important; }
 html.is-mobile #playbar .scrubber-bar-wrapper { display: none !important; }
 
 /* ---------- Karaoke: real sliders and a round transport button ---------- */
@@ -2171,17 +2237,40 @@ html.is-mobile :is(#tvk-volume-slider, #tvk-seek-slider, .tvk-panel input[type="
 }
 
 /* ---------- Settings: compact descriptions instead of walls of text ---------- */
+html.is-mobile #view-settings .setting-item {
+  overflow: hidden;
+}
+html.is-mobile #view-settings .setting-item-top {
+  gap: 10px 12px;
+  min-width: 0;
+}
+html.is-mobile #view-settings .setting-item-top > div:first-child {
+  min-width: 0;
+  flex: 1 1 160px;
+}
+html.is-mobile #view-settings .setting-item-top:has(.btn-pill-primary, .btn-outline-pill, .theme-mode-toggle, .m3-dropdown) {
+  flex-wrap: wrap !important;
+  align-items: flex-start !important;
+}
+html.is-mobile #view-settings .setting-item-top:has(.btn-pill-primary, .btn-outline-pill) > div:last-child:has(button),
+html.is-mobile #view-settings .setting-item-top:has(.btn-pill-primary, .btn-outline-pill) > .setting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1 1 100%;
+  margin-top: 2px;
+}
 html.is-mobile #view-settings .nu-desc {
   display: -webkit-box !important;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden !important;
-  padding-right: 48px;
+  padding-right: 0;
   font-size: calc(10.8px * var(--font-scale, 1)) !important;
   line-height: 1.4 !important;
 }
-html.is-mobile #view-settings .nu-clamp { padding-right: 48px; }
-html.is-mobile #view-settings .nu-desc-item .setting-item-top > div { position: relative; }
+html.is-mobile #view-settings .nu-clamp { padding-right: 0; }
+html.is-mobile #view-settings .nu-desc-item .setting-item-top > div { position: relative; min-width: 0; }
 html.is-mobile #view-settings .nu-desc-item .setting-item-top:has(.theme-mode-toggle) { flex-wrap: wrap !important; }
 html.is-mobile #view-settings .nu-desc-item .setting-item-top:has(.theme-mode-toggle) .theme-mode-toggle {
   flex: 1 1 100% !important;
@@ -2189,17 +2278,21 @@ html.is-mobile #view-settings .nu-desc-item .setting-item-top:has(.theme-mode-to
   margin-top: 7px;
 }
 html.is-mobile #view-settings .nu-desc-item .nu-readmore {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  z-index: 2;
-  margin: 0;
-  padding: 1px 7px;
+  position: static !important;
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  margin: 5px 0 0 !important;
+  padding: 2px 9px;
   border-radius: 99px;
-  background: color-mix(in srgb, var(--md-sys-color-primary) 14%, var(--md-sys-color-surface-solid, #181616));
+  background: color-mix(in srgb, var(--md-sys-color-primary) 16%, var(--md-sys-color-surface-solid, #181616));
   color: var(--md-sys-color-primary);
-  font-size: calc(9.5px * var(--font-scale, 1));
+  font-size: calc(10px * var(--font-scale, 1));
+  font-weight: 600;
   line-height: 1.35;
+}
+html.is-mobile #view-settings .nu-ruler-item .setting-item-top:has(.btn-outline-pill, .btn-pill-primary) {
+  margin-bottom: 6px;
 }
 
 /* ---------- Profile 2.0: icon stats, XP ranks, achievements gallery ---------- */
@@ -2576,4 +2669,1065 @@ html.is-mobile input[type="range"],
 html.is-mobile .m3-dropdown-trigger {
   -webkit-user-select: none !important;
   user-select: none !important;
+}
+
+/* ==========================================================================
+   Noctra Mobile Patches: Dock, Sidebar Z-Index, Volume Sliders & Avatars
+   ========================================================================== */
+
+/* 1. Hide dock when empty or marked hidden */
+html.is-mobile .mobile-dock.hidden,
+html.is-mobile .mobile-dock:empty {
+  display: none !important;
+}
+
+/* 2. Sidebar must always be above MiniPlayer / Playbar when side navigation is open */
+html.is-mobile.mobile-side-nav-open .sidebar,
+html.is-mobile.mobile-side-nav-open aside#sidebar,
+body.mobile-side-nav-open .sidebar {
+  z-index: 4000 !important;
+}
+html.is-mobile.mobile-side-nav-open #mobile-rail-backdrop,
+body.mobile-side-nav-open #mobile-rail-backdrop {
+  z-index: 3900 !important;
+}
+
+/* 3. Disable touch dragging on volume and audio settings sliders */
+@media (pointer: coarse) {
+  #volume-slider,
+  .volume-slider,
+  #audio-settings-modal input[type="range"],
+  .audio-menu-card input[type="range"] {
+    pointer-events: none !important;
+  }
+}
+html.is-mobile #audio-settings-modal input[type="range"],
+html.is-mobile .audio-menu-card input[type="range"],
+html.is-mobile #volume-slider,
+html.is-mobile .volume-slider {
+  pointer-events: none !important;
+}
+
+/* 4. Volume buttons */
+.volume-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  border-radius: 50% !important;
+  cursor: pointer !important;
+  touch-action: manipulation !important;
+}
+
+/* 8. Custom avatar background */
+.profile-avatar.has-custom-avatar {
+  background-size: cover !important;
+  background-position: center !important;
+  background-repeat: no-repeat !important;
+  color: transparent !important;
+}
+
+/* ==========================================================================
+   Noctra Mobile Phase 2 (Polished):
+   - Track Art Modal (Dynamic theme palette + 60fps GPU pop-in + centered)
+   - Side Menu (Compact sleek rail, circular outlines, unclipped badge, no gaps)
+   - Mini Stat Graphs Widget
+   - Enhanced Noctra Encore (100% opaque, aurora glares, rich glass cards)
+   - Welcome Setup Wizard (M3 Expressive onboarding UI)
+   ========================================================================== */
+
+/* 1. Track art modal: Dynamic theme palette, opaque, centered, smooth 60fps pop-in */
+@keyframes noctraArtBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes noctraArtCardIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+html.is-mobile #track-art-modal {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: rgba(6, 7, 10, 0.76) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+  backdrop-filter: blur(8px) !important;
+  padding: calc(var(--safe-top) + 16px) 16px calc(var(--safe-bottom) + 16px) !important;
+  z-index: 5500 !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+html.is-mobile #track-art-modal:not(.hidden) {
+  animation: noctraArtBackdropIn 0.22s ease-out both !important;
+}
+html.is-mobile #track-art-modal.hidden {
+  display: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+html.is-mobile #track-art-modal .dialog-card {
+  position: relative !important;
+  margin: auto !important;
+  width: min(440px, calc(var(--vw) - 32px)) !important;
+  max-width: calc(var(--vw) - 32px) !important;
+  max-height: calc(var(--vh) - var(--safe-top) - var(--safe-bottom) - 32px) !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
+  background-color: var(--md-sys-color-surface-container-high-solid, var(--md-sys-color-surface-container-solid, #1c1d22)) !important;
+  background-image: radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--md-sys-color-primary) 16%, transparent) 0%, transparent 70%) !important;
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 26%, rgba(255, 255, 255, 0.12)) !important;
+  border-radius: 26px !important;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.1) !important;
+  padding: 20px !important;
+  transform-origin: center center !important;
+  will-change: transform, opacity;
+}
+html.is-mobile #track-art-modal:not(.hidden) .dialog-card {
+  animation: noctraArtCardIn 0.28s cubic-bezier(0.2, 0.9, 0.2, 1) both !important;
+}
+
+/* 2. Side Menu: Compact sleek rail, strictly circular icons, no gap, unclipped badges */
+html.is-mobile.mobile-side-nav .sidebar,
+html.is-mobile.mobile-side-nav aside#sidebar {
+  width: 74px !important;
+  bottom: calc(var(--safe-bottom) + 6px) !important;
+  padding: 14px 10px !important;
+  gap: 8px !important;
+  border-radius: 0 28px 28px 0 !important;
+  background: color-mix(in srgb, var(--md-sys-color-surface-container-solid, #16181f) 94%, #000) !important;
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 16%, rgba(255, 255, 255, 0.08)) !important;
+  border-left: none !important;
+  box-shadow: 12px 0 40px rgba(0, 0, 0, 0.48) !important;
+  box-sizing: border-box !important;
+}
+html.is-mobile.mobile-side-nav .sidebar-nav,
+html.is-mobile.mobile-side-nav .rail-action-group {
+  gap: 8px !important;
+  width: 100% !important;
+  align-items: center !important;
+}
+html.is-mobile .sidebar .nav-item.nav-collapsed,
+html.is-mobile #sidebar .nav-item.nav-collapsed,
+html.is-mobile.mobile-side-nav #btn-toggle-presets-drawer {
+  display: none !important;
+}
+html.is-mobile .sidebar .nav-item:not(.nav-collapsed),
+html.is-mobile #sidebar .nav-item:not(.nav-collapsed),
+html.is-mobile .sidebar .rail-icon-btn,
+html.is-mobile #sidebar .rail-icon-btn,
+html.is-mobile .sidebar .nav-indicator,
+html.is-mobile #sidebar .nav-indicator,
+html.is-mobile .sidebar .nav-item:not(.nav-collapsed):active,
+html.is-mobile #sidebar .nav-item:not(.nav-collapsed):active,
+html.is-mobile .sidebar .nav-item:not(.nav-collapsed).pressed,
+html.is-mobile #sidebar .nav-item:not(.nav-collapsed).pressed,
+html.is-mobile .sidebar .nav-indicator:active,
+html.is-mobile #sidebar .nav-indicator:active,
+html.is-mobile .sidebar .rail-icon-btn:active,
+html.is-mobile #sidebar .rail-icon-btn:active,
+html.is-mobile .sidebar .rail-icon-btn.pressed,
+html.is-mobile #sidebar .rail-icon-btn.pressed {
+  width: 46px !important;
+  height: 46px !important;
+  min-width: 46px !important;
+  min-height: 46px !important;
+  max-width: 46px !important;
+  max-height: 46px !important;
+  aspect-ratio: 1 / 1 !important;
+  border-radius: 50% !important;
+  flex: 0 0 46px !important;
+  padding: 0 !important;
+  margin: 0 auto !important;
+  position: relative !important;
+  overflow: visible !important;
+  box-sizing: border-box !important;
+}
+html.is-mobile.mobile-side-nav .sidebar .rail-icon-btn {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent) !important;
+  color: var(--md-sys-color-on-surface) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+html.is-mobile .sidebar .nav-item svg,
+html.is-mobile #sidebar .nav-item svg,
+html.is-mobile .sidebar .rail-icon-btn svg,
+html.is-mobile #sidebar .rail-icon-btn svg {
+  width: 21px !important;
+  height: 21px !important;
+  flex: none !important;
+}
+html.is-mobile .sidebar .nav-badge,
+html.is-mobile #sidebar .nav-badge {
+  top: -2px !important;
+  right: -2px !important;
+  min-width: 18px !important;
+  height: 18px !important;
+  padding: 0 5px !important;
+  border-radius: 999px !important;
+  font-size: 10px !important;
+  font-weight: 750 !important;
+  line-height: 18px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: var(--md-sys-color-primary) !important;
+  color: var(--md-sys-color-on-primary) !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45) !important;
+  pointer-events: none !important;
+}
+html.is-mobile .sidebar .nav-item.active .nav-badge,
+html.is-mobile .sidebar .nav-badge[hidden] {
+  display: none !important;
+}
+html.is-mobile .sidebar > .profile-switch,
+html.is-mobile #sidebar > .profile-switch,
+html.is-mobile .sidebar > .profile-switch:active,
+html.is-mobile #sidebar > .profile-switch:active,
+html.is-mobile .sidebar > .profile-switch.pressed,
+html.is-mobile #sidebar > .profile-switch.pressed {
+  width: 48px !important;
+  height: 48px !important;
+  min-width: 48px !important;
+  min-height: 48px !important;
+  max-width: 48px !important;
+  max-height: 48px !important;
+  aspect-ratio: 1 / 1 !important;
+  border-radius: 50% !important;
+  flex: 0 0 48px !important;
+  padding: 0 !important;
+  margin: 0 auto 6px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-sizing: border-box !important;
+}
+html.is-mobile .sidebar .profile-avatar,
+html.is-mobile #sidebar .profile-avatar {
+  width: 42px !important;
+  height: 42px !important;
+  min-width: 42px !important;
+  min-height: 42px !important;
+  max-width: 42px !important;
+  max-height: 42px !important;
+  aspect-ratio: 1 / 1 !important;
+  border-radius: 50% !important;
+  font-size: 16px !important;
+  font-weight: 800 !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+/* 3. Mini Stat Graphs Widget (Общая статистика) */
+.noctra-stat-widget {
+  margin: 14px 0 18px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.noctra-stat-widget-title {
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--md-sys-color-primary);
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.noctra-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+.noctra-stat-card {
+  position: relative;
+  background: color-mix(in srgb, var(--md-sys-color-surface-container-high-solid, #202127) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 18%, rgba(255, 255, 255, 0.08));
+  border-radius: 20px;
+  padding: 12px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 126px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.noctra-stat-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-bottom: 4px;
+}
+.noctra-stat-ico {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  color: var(--md-sys-color-primary);
+  opacity: 0.85;
+}
+.noctra-stat-ico svg { width: 17px; height: 17px; }
+.noctra-stat-badge {
+  font-size: 10px;
+  font-weight: 750;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(56, 142, 60, 0.22);
+  color: #81c784;
+  border: 1px solid rgba(129, 199, 132, 0.35);
+  line-height: 1.2;
+}
+.noctra-stat-badge.fire {
+  background: rgba(230, 81, 0, 0.24);
+  color: #ffb74d;
+  border-color: rgba(255, 183, 77, 0.35);
+}
+.noctra-stat-chart-wrap {
+  width: 100%;
+  height: 44px;
+  margin: 2px 0 4px;
+  position: relative;
+}
+.noctra-stat-chart-wrap svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.noctra-stat-bottom {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  flex-wrap: wrap;
+  line-height: 1.1;
+}
+.noctra-stat-val {
+  font-size: 18px;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: -0.02em;
+}
+.noctra-stat-sub {
+  font-size: 10px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 4. Enhanced Encore Visuals (100% Opaque, Aurora Orbs, Glass Cards, Quiz, Albums, AI Archive) */
+html.is-mobile .enc-bar {
+  top: calc(var(--safe-top, 0px) + 18px) !important;
+  left: 16px !important;
+  right: 68px !important;
+}
+html.is-mobile .enc-close {
+  top: calc(var(--safe-top, 0px) + 10px) !important;
+  right: 14px !important;
+}
+.encore {
+  background-color: #08090d !important;
+  background-image:
+    radial-gradient(125% 75% at 50% -10%, color-mix(in srgb, var(--md-sys-color-primary) 34%, transparent) 0%, transparent 62%),
+    radial-gradient(95% 60% at 88% 92%, color-mix(in srgb, var(--md-sys-color-tertiary, var(--md-sys-color-primary)) 22%, transparent) 0%, transparent 58%) !important;
+}
+.encore::before,
+.encore::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  filter: blur(70px);
+  z-index: 0;
+  animation: encAuraDrift 9s ease-in-out infinite alternate;
+}
+.encore::before {
+  width: 300px;
+  height: 300px;
+  top: -60px;
+  left: -60px;
+  background: color-mix(in srgb, var(--md-sys-color-primary) 26%, transparent);
+}
+.encore::after {
+  width: 280px;
+  height: 280px;
+  bottom: -60px;
+  right: -60px;
+  background: color-mix(in srgb, var(--md-sys-color-secondary, var(--md-sys-color-primary)) 22%, transparent);
+  animation-delay: -4.5s;
+}
+@keyframes encAuraDrift {
+  0% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.7; }
+  100% { transform: translate3d(28px, 22px, 0) scale(1.18); opacity: 1; }
+}
+.enc-slide {
+  z-index: 1;
+}
+.enc-hero-card {
+  width: 100%;
+  max-width: 360px;
+  margin: 0 auto;
+  padding: 28px 22px 24px;
+  border-radius: 30px;
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.025) 100%);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 28%, rgba(255, 255, 255, 0.1));
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  position: relative;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.enc-hero-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.07) 50%, transparent 65%);
+  transform: translateX(-100%);
+  pointer-events: none;
+}
+.enc-slide.on .enc-hero-card::after {
+  animation: encShimmer 3.2s ease-in-out 0.3s infinite;
+}
+@keyframes encShimmer {
+  0% { transform: translateX(-100%); }
+  45%, 100% { transform: translateX(120%); }
+}
+.enc-kicker-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--md-sys-color-primary) 18%, rgba(255, 255, 255, 0.05));
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 35%, transparent);
+  color: var(--md-sys-color-primary);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.enc-num-glow {
+  text-shadow: 0 0 36px color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent);
+}
+.enc-stat-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.enc-stat-chip {
+  padding: 6px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+}
+.enc-cover-halo {
+  position: relative;
+  display: inline-flex;
+  padding: 6px;
+  border-radius: 26px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent), rgba(255, 255, 255, 0.08));
+  box-shadow: 0 20px 54px color-mix(in srgb, var(--md-sys-color-primary) 32%, rgba(0, 0, 0, 0.6));
+}
+.enc-cover-halo .enc-cover {
+  border-radius: 20px;
+}
+.enc-sparkle {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--md-sys-color-primary);
+  box-shadow: 0 0 14px 2px var(--md-sys-color-primary);
+  pointer-events: none;
+  z-index: 0;
+  animation: encGlow 3s ease-in-out infinite alternate;
+}
+@keyframes encGlow {
+  0% { transform: scale(0.5); opacity: 0.15; }
+  100% { transform: scale(1.4); opacity: 0.85; }
+}
+.enc-quiz-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 100%;
+  max-width: 340px;
+  margin: 14px auto 0;
+}
+.enc-quiz-btn {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.055);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.18s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.enc-quiz-btn:active {
+  transform: scale(0.98);
+}
+.enc-quiz-thumb {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex: none;
+  background: rgba(255, 255, 255, 0.08);
+}
+.enc-quiz-meta {
+  flex: 1;
+  min-width: 0;
+}
+.enc-quiz-meta b {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.enc-quiz-meta small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.7;
+  font-weight: 400;
+  font-size: 11.5px;
+}
+.enc-quiz-marker {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  flex: none;
+}
+.enc-quiz-btn.correct {
+  background: rgba(46, 125, 50, 0.42) !important;
+  border-color: #81c784 !important;
+  color: #e8f5e9 !important;
+  box-shadow: 0 0 20px rgba(129, 199, 132, 0.35) !important;
+}
+.enc-quiz-btn.wrong {
+  background: rgba(198, 40, 40, 0.38) !important;
+  border-color: #e57373 !important;
+  color: #ffebee !important;
+}
+.enc-albums-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  width: 100%;
+  max-width: 360px;
+  margin: 14px auto 0;
+}
+.enc-album-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 10px 8px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.enc-album-cover {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 12px;
+  object-fit: cover;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+.enc-album-title {
+  font-size: 11px;
+  font-weight: 700;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.enc-album-artist {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.65);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 5. Welcome Setup Modal (M3 Expressive Onboarding UI) */
+@keyframes nwsFadeIn {
+  from { opacity: 0; transform: scale(0.98); }
+  to { opacity: 1; transform: scale(1); }
+}
+#noctra-welcome-setup {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 10050 !important;
+  display: flex;
+  flex-direction: column;
+  background-color: #0b0c11 !important;
+  background-image:
+    radial-gradient(120% 50% at 50% -5%, color-mix(in srgb, var(--md-sys-color-primary) 26%, transparent) 0%, transparent 70%),
+    radial-gradient(80% 45% at 100% 100%, color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent) 0%, transparent 65%) !important;
+  color: #f4f5fa;
+  padding: calc(var(--safe-top, 0px) + 22px) 18px calc(var(--safe-bottom, 0px) + 22px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  box-sizing: border-box;
+  animation: nwsFadeIn 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.nws-header {
+  text-align: center;
+  margin: 6px auto 18px;
+  max-width: 360px;
+  flex: 0 0 auto;
+}
+.nws-logo {
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 12px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  font-size: 24px;
+  color: var(--md-sys-color-on-primary, #141218);
+  background: linear-gradient(135deg, var(--md-sys-color-primary), color-mix(in srgb, var(--md-sys-color-primary) 70%, #fff));
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--md-sys-color-primary) 42%, transparent);
+}
+.nws-title {
+  margin: 0 0 6px;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  color: #ffffff;
+}
+.nws-desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.65);
+}
+.nws-content {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 420px;
+  width: 100%;
+  margin: 0 auto;
+}
+.nws-card {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 5%, #15171e);
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  border-radius: 22px;
+  padding: 16px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  box-sizing: border-box;
+}
+.nws-card-title {
+  margin: 0 0 4px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.nws-card-desc {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.62);
+}
+.nws-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.nws-opt-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 10px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.035);
+  color: rgba(255, 255, 255, 0.78);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.nws-opt-btn:active {
+  transform: scale(0.96);
+}
+.nws-opt-btn.active {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 16%, rgba(255, 255, 255, 0.04));
+  border-color: var(--md-sys-color-primary);
+  color: #ffffff;
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--md-sys-color-primary) 22%, transparent);
+}
+.nws-opt-ico {
+  width: 44px;
+  height: 34px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+  display: grid;
+  place-items: center;
+  color: var(--md-sys-color-primary);
+}
+.nws-opt-btn.active .nws-opt-ico {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 22%, transparent);
+}
+.nws-color-swatches {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 4px;
+}
+.nws-swatch {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 255, 255, 0.15);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  color: #141218;
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.2s ease, box-shadow 0.2s ease;
+  padding: 0;
+}
+.nws-swatch svg {
+  opacity: 0;
+  transform: scale(0.5);
+  transition: opacity 0.15s ease, transform 0.2s ease;
+}
+.nws-swatch.active {
+  border-color: #ffffff;
+  transform: scale(1.12);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--md-sys-color-primary) 55%, rgba(255, 255, 255, 0.3));
+}
+.nws-swatch.active svg {
+  opacity: 1;
+  transform: scale(1);
+}
+.nws-drive-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  height: 44px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 34%, rgba(255, 255, 255, 0.12));
+  background: color-mix(in srgb, var(--md-sys-color-primary) 12%, rgba(255, 255, 255, 0.04));
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: transform 0.15s ease, background-color 0.2s ease;
+}
+.nws-drive-btn:active {
+  transform: scale(0.98);
+}
+.nws-footer {
+  margin: 18px auto 0;
+  width: 100%;
+  max-width: 420px;
+  flex: 0 0 auto;
+}
+.nws-done-btn {
+  width: 100%;
+  height: 52px;
+  border-radius: 999px;
+  border: none;
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary, #141218);
+  font-family: inherit;
+  font-size: 15.5px;
+  font-weight: 750;
+  cursor: pointer;
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--md-sys-color-primary) 42%, transparent);
+  transition: transform 0.16s ease, box-shadow 0.2s ease;
+}
+.nws-done-btn:active {
+  transform: scale(0.97);
+}
+
+/* 6. Liquid Glass (Mobile iOS Lens, Specular Rim, Refraction for 4 blocks only) */
+html.is-mobile body.liquid-glass .mobile-dock {
+  background: transparent !important;
+  border-top: none !important;
+  box-shadow: none !important;
+}
+html.is-mobile body.liquid-glass:not(.np-open) #playbar,
+html.is-mobile body.liquid-glass:not(.np-open) .playbar {
+  background-color: rgba(255, 255, 255, 0.04) !important;
+  background-image:
+    radial-gradient(280px circle at var(--px, 50%) var(--py, -15%), rgba(255, 255, 255, calc(var(--lg-inner-glow, 0.22) * var(--glare-opacity, 0.45))), rgba(var(--lg-accent-rgb, 168, 85, 247), calc(var(--lg-inner-glow, 0.22) * 0.28 * var(--glare-opacity, 0.45))) 42%, transparent 74%),
+    linear-gradient(135deg, rgba(255, 255, 255, calc(var(--lg-surface-alpha, 0.09) * 1.45)) 0%, rgba(255, 255, 255, calc(var(--lg-surface-alpha, 0.09) * 0.45)) 48%, rgba(var(--lg-accent-rgb, 168, 85, 247), calc(var(--lg-surface-alpha, 0.09) * 0.72)) 100%) !important;
+  -webkit-backdrop-filter: blur(var(--lg-blur, 20px)) saturate(var(--lg-sat, 195%)) brightness(var(--lg-bright, 1.08)) !important;
+  backdrop-filter: url(#noctra-liquid-refraction) blur(var(--lg-blur, 20px)) saturate(var(--lg-sat, 195%)) brightness(var(--lg-bright, 1.08)) !important;
+  box-shadow:
+    0 20px 50px -12px rgba(0, 0, 0, 0.62),
+    0 0 28px -8px rgba(var(--lg-accent-rgb, 168, 85, 247), 0.24),
+    inset 0 1.5px 1.5px 0 rgba(255, 255, 255, calc(var(--lg-rim-opacity, 0.58) * 0.9)),
+    inset 0 -1.5px 2px 0 rgba(var(--lg-accent-rgb, 168, 85, 247), calc(var(--lg-rim-opacity, 0.58) * 0.55)),
+    inset 0 0 26px 0 rgba(255, 255, 255, calc(var(--lg-inner-glow, 0.22) * 0.45)) !important;
+  border: none !important;
+}
+html.is-mobile.mobile-side-nav body.liquid-glass aside#sidebar,
+html.is-mobile.mobile-side-nav body.liquid-glass .sidebar,
+html.is-mobile:not(.mobile-side-nav) body.liquid-glass aside#sidebar,
+html.is-mobile:not(.mobile-side-nav) body.liquid-glass .sidebar,
+html.is-mobile body.liquid-glass .search-box,
+html.is-mobile body.liquid-glass .view-search-box,
+html.is-mobile body.liquid-glass .settings-search-box,
+html.is-mobile body.liquid-glass .platform-pill-switch {
+  background-color: rgba(255, 255, 255, 0.04) !important;
+  background-image:
+    radial-gradient(280px circle at var(--px, 50%) var(--py, -15%), rgba(255, 255, 255, calc(var(--lg-inner-glow, 0.22) * var(--glare-opacity, 0.45))), rgba(var(--lg-accent-rgb, 168, 85, 247), calc(var(--lg-inner-glow, 0.22) * 0.28 * var(--glare-opacity, 0.45))) 42%, transparent 74%),
+    linear-gradient(135deg, rgba(255, 255, 255, calc(var(--lg-surface-alpha, 0.09) * 1.45)) 0%, rgba(255, 255, 255, calc(var(--lg-surface-alpha, 0.09) * 0.45)) 48%, rgba(var(--lg-accent-rgb, 168, 85, 247), calc(var(--lg-surface-alpha, 0.09) * 0.72)) 100%) !important;
+  -webkit-backdrop-filter: blur(var(--lg-blur, 20px)) saturate(var(--lg-sat, 195%)) brightness(var(--lg-bright, 1.08)) !important;
+  backdrop-filter: url(#noctra-liquid-refraction) blur(var(--lg-blur, 20px)) saturate(var(--lg-sat, 195%)) brightness(var(--lg-bright, 1.08)) !important;
+  box-shadow:
+    0 20px 50px -12px rgba(0, 0, 0, 0.62),
+    0 0 28px -8px rgba(var(--lg-accent-rgb, 168, 85, 247), 0.24),
+    inset 0 1.5px 1.5px 0 rgba(255, 255, 255, calc(var(--lg-rim-opacity, 0.58) * 0.9)),
+    inset 0 -1.5px 2px 0 rgba(var(--lg-accent-rgb, 168, 85, 247), calc(var(--lg-rim-opacity, 0.58) * 0.55)),
+    inset 0 0 26px 0 rgba(255, 255, 255, calc(var(--lg-inner-glow, 0.22) * 0.45)) !important;
+  border-color: transparent !important;
+}
+html.is-mobile:not(.mobile-side-nav) body.liquid-glass aside#sidebar,
+html.is-mobile:not(.mobile-side-nav) body.liquid-glass .sidebar {
+  margin: 2px 8px 4px !important;
+  width: calc(100% - 16px) !important;
+  border-radius: 26px !important;
+}
+
+html.is-mobile body.liquid-glass .platform-pill-switch .platform-btn {
+  background: transparent !important;
+  color: rgba(255, 255, 255, 0.7) !important;
+  border-radius: 999px !important;
+}
+
+html.is-mobile body.liquid-glass .platform-pill-switch .platform-btn.active {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.12) 100%) !important;
+  color: #ffffff !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.44),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.1),
+    0 2px 8px rgba(0, 0, 0, 0.22) !important;
+}
+
+html.is-mobile body.theme-light.liquid-glass .platform-pill-switch .platform-btn {
+  color: rgba(15, 23, 42, 0.65) !important;
+}
+
+html.is-mobile body.theme-light.liquid-glass .platform-pill-switch .platform-btn.active {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0.56) 100%) !important;
+  color: rgba(15, 23, 42, 0.96) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 2px 8px rgba(0, 0, 0, 0.08) !important;
+}
+
+#noctra-welcome-setup .nws-lg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+#noctra-welcome-setup .nws-lg-info {
+  flex: 1;
+  min-width: 0;
+}
+
+#noctra-welcome-setup .nws-lg-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+#noctra-welcome-setup .nws-lg-title-row .nws-card-title {
+  margin: 0;
+}
+
+#noctra-welcome-setup .nws-lg-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: rgba(var(--md-accent-rgb, 134, 214, 155), 0.18);
+  color: var(--md-sys-color-primary, #86d69b);
+  border: 1px solid rgba(var(--md-accent-rgb, 134, 214, 155), 0.35);
+}
+
+#noctra-welcome-setup .nws-lg-card .nws-card-desc {
+  margin: 0;
+}
+
+#noctra-welcome-setup .nws-lg-switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 52px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.12);
+  padding: 0;
+  cursor: pointer;
+  transition: background 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+#noctra-welcome-setup .nws-lg-switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#noctra-welcome-setup .nws-lg-switch.active {
+  background: var(--md-sys-color-primary, #86d69b);
+  border-color: var(--md-sys-color-primary, #86d69b);
+  box-shadow: 0 0 14px rgba(var(--md-accent-rgb, 134, 214, 155), 0.35);
+}
+
+#noctra-welcome-setup .nws-lg-switch.active::after {
+  transform: translateX(22px);
+}
+
+/* Safe scaled bounds inside transform: scale(var(--mobile-zoom, 1)) */
+html.is-mobile .top-nav,
+html.is-mobile .main-content,
+html.is-mobile .app-layout,
+html.is-mobile #view-settings,
+html.is-mobile .settings-container,
+html.is-mobile .settings-content {
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+html.is-mobile .update-banner {
+  width: calc(var(--vw) - 24px) !important;
+  max-width: calc(var(--vw) - 24px) !important;
+}
+html.is-mobile #splash,
+html.is-mobile #noctra-welcome-setup,
+html.is-mobile #mobile-playlists-page,
+html.is-mobile #noctra-tour,
+html.is-mobile .encore,
+html.is-mobile .enc-slide {
+  width: 100% !important;
+  height: 100% !important;
+  inset: 0 !important;
+}
+
+/* Custom Playlist Cover picker in Create Playlist modal + Style Playlist badge */
+.new-playlist-cover-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0 12px;
+}
+.new-playlist-cover-preview {
+  width: 72px;
+  height: 72px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--md-sys-color-surface-container-highest);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--md-sys-color-on-surface-variant);
+  flex-shrink: 0;
+}
+.new-playlist-cover-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.new-playlist-cover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sp-style-badge {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(12, 12, 18, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  pointer-events: none;
+  z-index: 2;
+}
+.noctra-new-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  background: var(--md-sys-color-primary, #a78bfa);
+  color: var(--md-sys-color-on-primary, #121018);
+  line-height: 1.4;
 }

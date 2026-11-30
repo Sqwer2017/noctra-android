@@ -315,3 +315,12 @@ html.is-mobile #audio-settings-modal .settings-footer .btn-outline-pill {
   border-color: color-mix(in srgb, var(--md-sys-color-primary) 30%, transparent) !important;
   background: color-mix(in srgb, var(--md-sys-color-primary) 9%, transparent) !important;
 }
+
+/* Disable touch swipe on sliders in audio-settings-modal / audio-menu-card (change via +/- buttons only) */
+html.is-mobile #audio-settings-modal input[type="range"],
+html.is-mobile .audio-menu-card input[type="range"],
+html.is-mobile #audio-settings-modal .sl,
+html.is-mobile .audio-menu-card .sl {
+  pointer-events: none !important;
+}
+

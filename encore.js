@@ -12,9 +12,22 @@
   //   old: { k: { key: [plays, seconds] }, h: [24], days, secs } }  (days folded away by compact)
   let db;
   try { db = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { db = null; }
+  if (!db || db.v !== 1 || typeof db.days !== 'object' || Object.keys(db.days || {}).length === 0) {
+    try {
+      const alt = JSON.parse(localStorage.getItem('riff_listens_v1') || 'null');
+      if (alt && alt.days && Object.keys(alt.days).length > 0) db = alt;
+    } catch (e) {}
+  }
   if (!db || db.v !== 1 || typeof db.days !== 'object') db = { v: 1, tracks: {}, days: {} };
   let saveTimer = null;
-  const save = () => { clearTimeout(saveTimer); saveTimer = null; try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} };
+  const save = () => {
+    clearTimeout(saveTimer); saveTimer = null;
+    try {
+      const json = JSON.stringify(db);
+      localStorage.setItem(KEY, json);
+      localStorage.setItem('riff_listens_v1', json);
+    } catch (e) {}
+  };
   const saveSoon = () => { if (!saveTimer) saveTimer = setTimeout(save, 5000); };
 
   const pad = (n) => String(n).padStart(2, '0');
@@ -77,10 +90,49 @@
 
   // first run: what's already in History counts as one play each, so the home card isn't empty
   function importHistory() {
-    if (db.imported) return;
+    let hist = [];
     const C = window.MurielCore;
-    const hist = (C && C.state && C.state.history) || [];
-    hist.forEach((t) => { if (t && t.playedAt) add(remember(t), 1, 0, new Date(t.playedAt)); });
+    if (C && C.state && Array.isArray(C.state.history) && C.state.history.length) hist = C.state.history;
+    if (!hist.length) {
+      try { hist = JSON.parse(localStorage.getItem('devsize_history') || '[]'); } catch (e) {}
+    }
+    const daysCount = Object.keys(db.days || {}).length;
+    if (daysCount > 0 && db.imported && (db.importedCount || 0) >= (hist.length || 0)) return;
+
+    if (Array.isArray(hist) && hist.length) {
+      hist.forEach((t, i) => {
+        if (!t) return;
+        const played = t.playedAt ? new Date(t.playedAt) : new Date(Date.now() - (i * 3600e3 * 6));
+        const dur = Math.round(Number(t.duration) || 180);
+        add(remember(t), 1, dur, played);
+      });
+      db.importedCount = hist.length;
+    }
+
+    try {
+      const pRaw = localStorage.getItem('riff_profile_v1') || localStorage.getItem('devsize_pc_profile_v1') || localStorage.getItem('muriel_profile_v1');
+      if (pRaw) {
+        const pObj = JSON.parse(pRaw);
+        const prog = pObj && pObj.progression;
+        if (prog && prog.tracksByDay && typeof prog.tracksByDay === 'object') {
+          for (const [dayKey, count] of Object.entries(prog.tracksByDay)) {
+            const num = Number(count) || 0;
+            if (num > 0) {
+              const dParts = dayKey.split('-').map(Number);
+              if (dParts.length === 3) {
+                const dayDate = new Date(dParts[0], dParts[1] - 1, dParts[2], 12, 0, 0);
+                const b = bucket(dayDate);
+                if (b && (!b.k || Object.keys(b.k).length === 0)) {
+                  b.k['imported_history'] = [num, Math.round(num * 180)];
+                  b.h[12] = (b.h[12] || 0) + num;
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {}
+
     db.imported = true;
     save();
   }
@@ -105,6 +157,8 @@
     if (!audio) return;
     importHistory();
     if (C.state.currentTrack) start(C.state.currentTrack);
+    window.addEventListener('noctra:xp', importHistory);
+    window.addEventListener('muriel:account-imported', importHistory);
     window.addEventListener('muriel:track', (e) => { if (!cur || cur.ended || keyOf(e.detail) !== cur.key) start(e.detail); });
     audio.addEventListener('timeupdate', () => {
       if (!cur) return;
@@ -183,7 +237,45 @@
     const days = [...activeDays].sort();
     let streak = 0, run = 0, prev = null;
     days.forEach((d) => { const t = Date.parse(d); run = prev !== null && t - prev <= 26 * 3600e3 ? run + 1 : 1; streak = Math.max(streak, run); prev = t; });
-    return { period, plays, minutes: Math.round(secs / 60), songs, artists: Object.values(artists).sort((x, y) => y.plays - x.plays), hours, days: days.length + foldedDays, streak };
+
+    // Albums aggregation
+    const albums = {};
+    songs.forEach((s) => {
+      const albName = (s.raw && (s.raw.al || s.raw.album)) || s.album || '';
+      const artist = s.artist || '';
+      const title = albName || `${s.title} (Single)`;
+      const k = `${title.toLowerCase()}::${artist.toLowerCase()}`;
+      const a = albums[k] || (albums[k] = { title, artist, plays: 0, secs: 0, thumb: thumb(s) });
+      a.plays += s.plays; a.secs += s.secs;
+    });
+    const topAlbums = Object.values(albums).sort((x, y) => y.plays - x.plays || y.secs - x.secs).slice(0, 3);
+    const topArtists = Object.values(artists).sort((x, y) => y.plays - x.plays).slice(0, 5);
+
+    // AI peak day calculation
+    let peakDay = '', peakCount = 0;
+    for (const src of srcs) {
+      for (const [d, b] of Object.entries(src.days || {})) {
+        let cnt = 0;
+        for (const [k, [n]] of Object.entries(b.k || {})) cnt += n;
+        if (cnt > peakCount) { peakCount = cnt; peakDay = d; }
+      }
+    }
+
+    // Quiz options: correct song + 3 distractors
+    let quizOptions = [];
+    if (songs.length) {
+      const correct = songs[0];
+      const others = songs.slice(1, 4);
+      quizOptions = [correct, ...others];
+      quizOptions.sort(() => Math.random() - 0.5);
+    }
+
+    return {
+      period, plays, minutes: Math.round(secs / 60), songs,
+      artists: Object.values(artists).sort((x, y) => y.plays - x.plays),
+      topArtists, topAlbums, peakDay, peakCount, quizOptions,
+      hours, days: days.length + foldedDays, streak
+    };
   }
   const toTrack = (s) => ({ id: s.raw.id, title: s.raw.t, artist: s.raw.a, thumbnail: s.raw.th, platform: s.raw.p, url: s.raw.u, duration: s.raw.d });
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -247,6 +339,7 @@
   }
 
   function build(st) {
+    const isRu = (localStorage.getItem('muriel_ui_lang') === 'ru');
     const label = I18n.T(PERIODS[st.period]);
     if (!st.songs.length) {
       return [`<div class="enc-slide enc-center"><h1 class="enc-big">${Th('Not much yet')}</h1><p class="enc-sub">${Th('Play some songs and come back: Encore fills up as you listen.')}</p>${pickers(st.period)}</div>`];
@@ -257,13 +350,88 @@
     const maxH = Math.max(1, ...st.hours);
     const list = (items, fn) => `<ol class="enc-list">${items.map(fn).join('')}</ol>`;
     return [
-      `<div class="enc-slide enc-center"><p class="enc-kicker">Noctra Encore</p><h1 class="enc-big">${Th('{0}, played back.', esc(label)).replace(`${esc(label)},`, `${esc(label)},<br>`)}</h1>${pickers(st.period)}<button type="button" class="enc-go" data-next>${Th('Start')}</button></div>`,
-      `<div class="enc-slide enc-center"><p class="enc-kicker">${Th('You listened for')}</p><h1 class="enc-num" data-count="${st.minutes}">0</h1><p class="enc-big enc-sm">${unit(st.minutes, 'minute', 'minutes')}</p><p class="enc-sub">${Th('{0} plays of {1} different songs', st.plays.toLocaleString(), st.songs.length.toLocaleString())}</p></div>`,
-      `<div class="enc-slide enc-center"><p class="enc-kicker">${Th('Your #1 song')}</p><img class="enc-cover" src="${thumb(s1)}" alt=""><h1 class="enc-big enc-title">${esc(s1.title)}</h1><p class="enc-sub">${esc(s1.artist)}</p><p class="enc-pill">${Th(s1.plays === 1 ? '{0} play' : '{0} plays', s1.plays)}</p></div>`,
+      `<div class="enc-slide enc-center"><p class="enc-kicker enc-kicker-badge">Noctra Encore</p><h1 class="enc-big">${Th('{0}, played back.', esc(label)).replace(`${esc(label)},`, `${esc(label)},<br>`)}</h1>${pickers(st.period)}<button type="button" class="enc-go" data-next>${Th('Start')}</button></div>`,
+      `<div class="enc-slide enc-center"><div class="enc-hero-card"><p class="enc-kicker enc-kicker-badge">${Th('You listened for')}</p><h1 class="enc-num enc-num-glow" data-count="${st.minutes}">0</h1><p class="enc-big enc-sm">${unit(st.minutes, 'minute', 'minutes')}</p><div class="enc-stat-pills"><span class="enc-stat-chip"><b>${st.plays.toLocaleString()}</b> ${esc(isRu ? 'прослушиваний' : 'plays')}</span><span class="enc-stat-chip"><b>${st.songs.length.toLocaleString()}</b> ${esc(isRu ? 'треков' : 'songs')}</span></div></div></div>`,
+      (st.quizOptions && st.quizOptions.length > 1) ? `
+      <div class="enc-slide enc-center enc-quiz-slide">
+        <p class="enc-kicker enc-kicker-badge">${isRu ? 'Викторина' : 'Quiz'}</p>
+        <h1 class="enc-big enc-sm">${isRu ? 'Угадайте свой трек #1' : 'Guess your #1 track'}</h1>
+        <p class="enc-sub">${isRu ? 'Какую песню вы включали чаще всего?' : 'Which track was your top played?'}</p>
+        <div class="enc-quiz-wrap">
+          ${st.quizOptions.map((opt) => `
+            <button type="button" class="enc-quiz-btn" data-key="${esc(opt.key)}">
+              <img class="enc-quiz-thumb" src="${thumb(opt)}" alt="">
+              <span class="enc-quiz-meta"><b>${esc(opt.title)}</b><small>${esc(opt.artist)}</small></span>
+              <span class="enc-quiz-marker">?</span>
+            </button>
+          `).join('')}
+        </div>
+        <p class="enc-quiz-feedback" style="min-height:24px;margin-top:12px;font-size:13px;font-weight:600;"></p>
+      </div>` : '',
+      `<div class="enc-slide enc-center"><p class="enc-kicker enc-kicker-badge">${Th('Your #1 song')}</p><div class="enc-cover-halo"><img class="enc-cover" src="${thumb(s1)}" alt=""></div><h1 class="enc-big enc-title">${esc(s1.title)}</h1><p class="enc-sub">${esc(s1.artist)}</p><p class="enc-pill">${Th(s1.plays === 1 ? '{0} play' : '{0} plays', s1.plays)}</p></div>`,
       `<div class="enc-slide"><p class="enc-kicker">${Th('Your top songs')}</p>${list(st.songs.slice(0, 5), (s, i) => `<li style="--i:${i}"><span class="enc-rank">${i + 1}</span><img src="${thumb(s)}" alt=""><span><b>${esc(s.title)}</b><small>${esc(s.artist)}</small></span><em>${s.plays}</em></li>`)}</div>`,
-      a1 ? `<div class="enc-slide enc-center"><p class="enc-kicker">${Th('Your top artist')}</p><img class="enc-cover enc-round" src="${esc(a1.thumb)}" alt=""><h1 class="enc-big enc-title">${esc(a1.name)}</h1><p class="enc-sub">${Th('{0} plays · {1} min', a1.plays, Math.max(1, Math.round(a1.secs / 60)))}</p>${st.artists.length > 1 ? `<p class="enc-also">${Th('Also: {0}', st.artists.slice(1, 4).map((a) => esc(a.name)).join(', '))}</p>` : ''}</div>` : '',
+      (st.topArtists && st.topArtists.length > 0) ? `
+      <div class="enc-slide enc-center">
+        <p class="enc-kicker">👑 ${isRu ? 'Топ 5 артистов' : 'Top 5 artists'}</p>
+        <h1 class="enc-big enc-sm">${isRu ? 'Ваши любимые исполнители' : 'Your favorite artists'}</h1>
+        <div class="enc-artists-top5" style="display:flex;flex-direction:column;gap:8px;width:100%;max-width:340px;margin:12px auto 0;">
+          ${st.topArtists.map((a, i) => `
+            <div class="enc-artist-item" style="display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:14px;background:rgba(255,255,255,0.06);text-align:left;">
+              <span class="enc-artist-rank" style="font-weight:800;font-size:16px;color:var(--md-sys-color-primary);min-width:20px;">${i + 1}</span>
+              <img class="enc-artist-avatar" src="${esc(a.thumb || 'assets/cover-placeholder.svg')}" alt="" style="width:40px;height:40px;border-radius:50%;object-fit:cover;">
+              <div style="flex:1;min-width:0;overflow:hidden;">
+                <b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;">${esc(a.name)}</b>
+                <small style="opacity:0.75;font-size:11px;">${a.plays} ${isRu ? 'прослушиваний' : 'plays'} · ${Math.max(1, Math.round(a.secs / 60))} ${isRu ? 'мин' : 'min'}</small>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>` : '',
+      (st.topAlbums && st.topAlbums.length > 0) ? `
+      <div class="enc-slide enc-center">
+        <p class="enc-kicker">💿 ${isRu ? 'Альбомы года' : 'Albums of the year'}</p>
+        <h1 class="enc-big enc-sm">${isRu ? 'Главные релизы' : 'Top releases'}</h1>
+        <div class="enc-albums-grid">
+          ${st.topAlbums.map((alb, i) => `
+            <div class="enc-album-item" style="--i:${i}">
+              <img class="enc-album-cover" src="${esc(alb.thumb || 'assets/cover-placeholder.svg')}" alt="">
+              <span class="enc-album-title">${esc(alb.title)}</span>
+              <span class="enc-album-artist">${esc(alb.artist)}</span>
+              <span class="enc-pill" style="font-size:10px;padding:2px 8px;margin-top:4px;">${alb.plays} ${isRu ? 'воспр.' : 'plays'}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>` : '',
       `<div class="enc-slide enc-center"><p class="enc-kicker">${Th("You're a")}</p><h1 class="enc-big">${esc(pName)}</h1><p class="enc-sub">${esc(pText)}</p><div class="enc-hours">${st.hours.map((n, i) => `<i style="--h:${(n / maxH).toFixed(3)};--i:${i}" title="${i}:00"></i>`).join('')}</div><div class="enc-hours-axis"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></div>`,
-      `<div class="enc-slide enc-center"><p class="enc-kicker">${Th('You listened on')}</p><h1 class="enc-num" data-count="${st.days}">0</h1><p class="enc-big enc-sm">${unit(st.days, 'day', 'days')}</p><p class="enc-sub">${Th(st.streak === 1 ? 'Longest streak: {0} day in a row' : 'Longest streak: {0} days in a row', st.streak)}</p></div>`,
+      `
+      <div class="enc-slide enc-center">
+        <p class="enc-kicker">✨ ${isRu ? 'ИИ-Архив Noctra' : 'Noctra AI Archive'}</p>
+        <h1 class="enc-big enc-sm">${isRu ? 'Сводка нейросети' : 'AI Listening Summary'}</h1>
+        <div class="enc-ai-card" style="width:100%;max-width:340px;margin:12px auto 0;background:rgba(255,255,255,0.06);border:1px solid color-mix(in srgb, var(--md-sys-color-primary) 30%, rgba(255,255,255,0.1));border-radius:20px;padding:16px;text-align:left;display:flex;flex-direction:column;gap:12px;box-sizing:border-box;">
+          <div style="display:flex;align-items:flex-start;gap:10px;">
+            <span style="font-size:20px;">🔥</span>
+            <div>
+              <b style="font-size:13px;display:block;">${isRu ? 'Пик активности' : 'Peak Day'}</b>
+              <p style="font-size:11.5px;opacity:0.8;margin:2px 0 0;">${st.peakDay ? (isRu ? `${st.peakDay} (${st.peakCount} треков за день)` : `${st.peakDay} (${st.peakCount} plays)`) : (isRu ? 'Равномерное прослушивание каждый день' : 'Consistent daily listening')}</p>
+            </div>
+          </div>
+          <div style="display:flex;align-items:flex-start;gap:10px;">
+            <span style="font-size:20px;">🎧</span>
+            <div>
+              <b style="font-size:13px;display:block;">${isRu ? 'Разнообразие вкуса' : 'Diversity Score'}</b>
+              <p style="font-size:11.5px;opacity:0.8;margin:2px 0 0;">${isRu ? `Высокое (${Math.min(99, Math.round((st.songs.length / Math.max(1, st.plays)) * 120 + 40))}%) — богатая палитра музыки` : `High (${Math.min(99, Math.round((st.songs.length / Math.max(1, st.plays)) * 120 + 40))}%) — diverse music collection`}</p>
+            </div>
+          </div>
+          <div style="display:flex;align-items:flex-start;gap:10px;">
+            <span style="font-size:20px;">🔮</span>
+            <div>
+              <b style="font-size:13px;display:block;">${isRu ? 'Музыкальный вердикт' : 'AI Verdict'}</b>
+              <p style="font-size:11.5px;opacity:0.8;margin:2px 0 0;">${isRu ? 'Глубокое погружение в атмосферу звука без каких-либо рамок.' : 'Deep sonic immersion with limitless exploration.'}</p>
+            </div>
+          </div>
+        </div>
+      </div>`,
+      `<div class="enc-slide enc-center"><div class="enc-hero-card"><p class="enc-kicker enc-kicker-badge">${Th('You listened on')}</p><h1 class="enc-num enc-num-glow" data-count="${st.days}">0</h1><p class="enc-big enc-sm">${unit(st.days, 'day', 'days')}</p><div class="enc-stat-pills"><span class="enc-stat-chip">${Th(st.streak === 1 ? 'Longest streak: {0} day in a row' : 'Longest streak: {0} days in a row', st.streak)}</span></div></div></div>`,
       `<div class="enc-slide enc-summary"><div class="enc-card"><div class="enc-card-head"><b>Noctra Encore</b><span>${esc(label)}</span></div>
         <div class="enc-card-cols"><div><small>${Th('Top songs')}</small>${st.songs.slice(0, 5).map((s, i) => `<p>${i + 1}. ${esc(s.title)}</p>`).join('')}</div><div><small>${Th('Top artists')}</small>${st.artists.slice(0, 5).map((a, i) => `<p>${i + 1}. ${esc(a.name)}</p>`).join('')}</div></div>
         <div class="enc-card-foot"><div><small>${Th('Minutes')}</small><b>${st.minutes.toLocaleString()}</b></div><div><small>${Th("You're a")}</small><b>${esc(pName)}</b></div></div></div>
@@ -323,6 +491,10 @@
     slides = build(current);
     overlay.innerHTML = `<div class="enc-bar">${slides.map(() => '<i></i>').join('')}</div>
       <button type="button" class="enc-close" aria-label="${Th('Close')}"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <div class="enc-sparkle" style="top:14%;left:12%;animation-delay:0s;"></div>
+      <div class="enc-sparkle" style="top:26%;right:15%;animation-delay:1.1s;"></div>
+      <div class="enc-sparkle" style="top:65%;left:10%;animation-delay:0.6s;"></div>
+      <div class="enc-sparkle" style="top:80%;right:14%;animation-delay:1.7s;"></div>
       ${slides.join('')}`;
     overlay.style.setProperty('--slide-ms', `${SLIDE_MS}ms`);
     fitTitles(overlay);
@@ -351,6 +523,34 @@
       if (t.closest('[data-next]')) return show(1);
       if (t.closest('[data-play]')) { const list = current.songs.slice(0, 25).map(toTrack); if (list.length) window.MurielCore.playTrack(list[0], list, 0); return close(); }
       if (t.closest('[data-share]')) return share(current);
+      const quizBtn = t.closest('.enc-quiz-btn');
+      if (quizBtn && current && current.songs.length) {
+        const correct = current.songs[0];
+        const isRight = quizBtn.dataset.key === correct.key;
+        const allBtns = overlay.querySelectorAll('.enc-quiz-btn');
+        allBtns.forEach(b => {
+          if (b.dataset.key === correct.key) {
+            b.classList.add('correct');
+            const m = b.querySelector('.enc-quiz-marker');
+            if (m) m.textContent = '✓';
+          } else if (b === quizBtn) {
+            b.classList.add('wrong');
+            const m = b.querySelector('.enc-quiz-marker');
+            if (m) m.textContent = '✕';
+          }
+          b.disabled = true;
+        });
+        const fb = overlay.querySelector('.enc-quiz-feedback');
+        const isRu = (localStorage.getItem('muriel_ui_lang') === 'ru');
+        if (fb) {
+          fb.textContent = isRight 
+            ? (isRu ? '🎉 Точно в цель! Это ваш главный трек.' : '🎉 Spot on! This was your #1 track.')
+            : (isRu ? `Почти! На 1 месте: «${correct.title}».` : `Close! Your #1 was "${correct.title}".`);
+          fb.style.color = isRight ? '#81c784' : '#ffb4ab';
+        }
+        setTimeout(() => show(slide + 1), 2200);
+        return;
+      }
       if (t.closest('button, a')) return;
       if (slide === 0) return; // the intro waits for "Start"
       if (e.clientX < window.innerWidth * 0.3) show(slide - 1); else show(slide + 1);

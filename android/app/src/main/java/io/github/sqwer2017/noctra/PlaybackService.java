@@ -27,6 +27,7 @@ public class PlaybackService extends Service {
     static final String ACTION_DISMISS = "io.github.sqwer2017.noctra.DISMISS";
     static final String ACTION_SHUFFLE = "io.github.sqwer2017.noctra.SHUFFLE_BUTTON";
     static final String ACTION_REPEAT = "io.github.sqwer2017.noctra.REPEAT_BUTTON";
+    static final String ACTION_FAVORITE = "io.github.sqwer2017.noctra.FAVORITE_BUTTON";
     // the Live Update (the island, MediaControlsPlugin.postIsland) was swiped away
     static final String ACTION_ISLAND_DISMISSED = "io.github.sqwer2017.noctra.ISLAND_DISMISSED";
     // set when started with startForegroundService(): Android then insists on startForeground()
@@ -69,6 +70,7 @@ public class PlaybackService extends Service {
         else if (ACTION_PREV.equals(action) && plugin != null) plugin.start("prev");
         else if (ACTION_SHUFFLE.equals(action) && plugin != null) plugin.send("shuffle", -1);
         else if (ACTION_REPEAT.equals(action) && plugin != null) plugin.send("repeat", -1);
+        else if (ACTION_FAVORITE.equals(action) && plugin != null) plugin.send("favorite", -1);
         else if (ACTION_DISMISS.equals(action)) { stopSelf(); return START_NOT_STICKY; }
         show(intent != null && intent.getBooleanExtra(EXTRA_FOREGROUND, false));
         return START_NOT_STICKY;

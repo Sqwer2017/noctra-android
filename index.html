@@ -25,13 +25,22 @@
         nav = localStorage.getItem('noctra_hidden_nav');
         migrated = localStorage.getItem('noctra_side_nav_migrated');
       } catch (e) {}
-      if (nav === '1') root.classList.add('mobile-side-nav');
+      if (nav !== '0') root.classList.add('mobile-side-nav');
     })();
   </script>
 </head>
 <body class="no-nav-transition">
   <div id="splash" aria-hidden="true"><div id="splash-logo"><svg viewBox="140 154 736 726" aria-hidden="true"><path d="M500 160Q543.2 476.8 860 520Q543.2 563.2 500 880Q456.8 563.2 140 520Q456.8 476.8 500 160Z"/><path d="M780 154Q791.5 238.5 876 250Q791.5 261.5 780 346Q768.5 261.5 684 250Q768.5 238.5 780 154Z"/></svg></div></div>
   <div id="fx-root"></div>
+  <svg style="position:fixed;width:0;height:0;pointer-events:none" aria-hidden="true">
+    <defs>
+      <filter id="noctra-liquid-refraction" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
+        <feTurbulence id="svg-turbulence" type="fractalNoise" baseFrequency="0.012 0.016" numOctaves="2" seed="7" result="noise" />
+        <feGaussianBlur in="noise" stdDeviation="3.5" result="smoothNoise" />
+        <feDisplacementMap id="svg-displacement" in="SourceGraphic" in2="smoothNoise" scale="18" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+    </defs>
+  </svg>
 
   <div class="m3-organic-bg">
     <div class="shape shape-pill"></div>
@@ -311,7 +320,6 @@
               <div class="sp-row fav-artists-row" id="sp-artists"></div>
             </section>
           </div>
-          <div id="section-sync-invite" class="section-block" hidden></div>
           <div id="section-home-playlists" class="section-block"></div>
           <div id="section-home-artists" class="section-block" hidden></div>
           <div id="section-on-repeat" class="section-block"></div>
@@ -509,6 +517,9 @@
               <button class="btn-icon-pill" id="btn-fav-all-playlist" title="Add all to favorites" aria-label="Add all to favorites">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
               </button>
+              <button class="btn-icon-pill" id="btn-change-playlist-cover" title="Change cover" aria-label="Change cover">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              </button>
               <button class="btn-icon-pill" id="btn-rename-playlist" title="Rename playlist" aria-label="Rename playlist">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
               </button>
@@ -544,6 +555,7 @@
                 <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor" style="margin-left:3px;"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
               </button>
               <button type="button" class="btn-icon-pill" id="btn-save-album" title="Save album" aria-label="Save album" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></button>
+              <button type="button" class="btn-icon-pill" id="btn-save-mix-playlist" title="Save as playlist" aria-label="Save as playlist" style="display:none;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg></button>
               <button type="button" class="btn-icon-pill" id="btn-download-album" title="Download album" aria-label="Download album" disabled><svg class="dl-album-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg><svg class="dl-album-done" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg><span class="dl-album-progress"></span></button>
             </div>
             <div class="daily-mix-feedback hidden" id="daily-mix-feedback"><span class="daily-mix-feedback-label">Do you like these songs?</span><div class="daily-mix-feedback-actions"><button type="button" class="btn-icon-pill daily-mix-rate-btn" id="btn-dm-like" title="I like this mix" aria-label="I like this mix"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg></button><button type="button" class="btn-icon-pill daily-mix-rate-btn" id="btn-dm-dislike" title="Not my taste" aria-label="Not my taste"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"/></svg></button></div></div>
@@ -1193,7 +1205,7 @@
             </div>
             <div class="setting-item">
               <div class="setting-item-top">
-                <span class="setting-name">Hue</span>
+                <span class="setting-name" data-i18n>Hue</span>
                 <span class="setting-value" id="val-theme-hue">270°</span>
               </div>
               <div class="sl hue-seg" id="hue-seg"><div class="hue-seg-track"></div><input type="range" class="theme-hue-slider" id="slider-theme-hue" min="0" max="360" step="1" value="270"></div>
@@ -1273,6 +1285,67 @@
               </div>
               <input type="range" class="pill-range" id="slider-glass-blur" min="4" max="40" step="1" value="16">
               <div class="setting-hints"><span>4px</span><span>Default</span><span>40px</span></div>
+            </div>
+            <div class="setting-item" id="setting-liquid-glass-row">
+              <div class="setting-item-top" style="align-items: center;">
+                <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0;">
+                  <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <span class="setting-name" data-i18n>Liquid Glass</span>
+                    <span class="riff-beta-badge">NEW</span>
+                  </div>
+                  <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>iOS-style refractive lens, specular rim highlights, and dynamic glare on mini player, sidebar, search bar, and source selector</span>
+                </div>
+                <button type="button" class="effect-switch-btn" data-adv="liquid_glass" aria-label="Liquid Glass" data-i18n-attr="aria-label"><span class="thumb"></span></button>
+              </div>
+              <div id="setting-liquid-glass-physics" style="display: none; flex-direction: column; gap: 14px; margin-top: 14px; padding-top: 14px; border-top: 1px solid color-mix(in srgb, var(--md-sys-color-on-surface) 10%, transparent);">
+                <div>
+                  <div class="setting-item-top">
+                    <div style="display: flex; flex-direction: column; gap: 2px;">
+                      <span class="setting-name" data-i18n>Light refraction</span>
+                      <span style="font-size: calc(11.5px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Optical lens edge distortion</span>
+                    </div>
+                    <span class="setting-value" id="val-lg-refract">18</span>
+                  </div>
+                  <input type="range" class="pill-range" id="slider-lg-refract" min="0" max="40" step="1" value="18">
+                </div>
+                <div>
+                  <div class="setting-item-top">
+                    <div style="display: flex; flex-direction: column; gap: 2px;">
+                      <span class="setting-name" data-i18n>Specular gloss</span>
+                      <span style="font-size: calc(11.5px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Edge specular reflection &amp; catchlight</span>
+                    </div>
+                    <span class="setting-value" id="val-lg-rim">58%</span>
+                  </div>
+                  <input type="range" class="pill-range" id="slider-lg-rim" min="0" max="100" step="1" value="58">
+                </div>
+                <div>
+                  <div class="setting-item-top">
+                    <div style="display: flex; flex-direction: column; gap: 2px;">
+                      <span class="setting-name" data-i18n>Glass transparency</span>
+                      <span style="font-size: calc(11.5px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Surface translucency level</span>
+                    </div>
+                    <span class="setting-value" id="val-lg-alpha">9%</span>
+                  </div>
+                  <input type="range" class="pill-range" id="slider-lg-alpha" min="2" max="35" step="1" value="9">
+                </div>
+                <div>
+                  <div class="setting-item-top">
+                    <span class="setting-name" data-i18n>Liquid blur</span>
+                    <span class="setting-value" id="val-lg-blur">20px</span>
+                  </div>
+                  <input type="range" class="pill-range" id="slider-lg-blur" min="4" max="40" step="1" value="20">
+                </div>
+                <div>
+                  <div class="setting-item-top">
+                    <span class="setting-name" data-i18n>Color saturation</span>
+                    <span class="setting-value" id="val-lg-sat">195%</span>
+                  </div>
+                  <input type="range" class="pill-range" id="slider-lg-sat" min="100" max="260" step="5" value="195">
+                </div>
+                <div style="display: flex; justify-content: flex-end;">
+                  <button type="button" class="btn-outline-pill" id="btn-lg-reset" style="padding: 6px 14px; font-size: calc(12px * var(--font-scale, 1));" data-i18n>Reset glass settings</button>
+                </div>
+              </div>
             </div>
                 </div>
                 <div class="settings-group-title" data-i18n>Background</div>
@@ -2013,6 +2086,19 @@
               </div>
             </div>
 
+            <div class="setting-item" id="setting-feedback-row">
+              <div class="setting-item-top" style="align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+                <div style="display: flex; flex-direction: column; gap: 2px;">
+                  <span class="setting-name" data-i18n>Feedback</span>
+                  <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Report bugs, suggest features, or contact support</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                  <a class="btn-pill-primary noctra-feedback-btn" id="btn-feedback-telegram" href="https://t.me/Noctra02_Bot" target="_blank" rel="noopener noreferrer" style="padding: 6px 14px; font-size: calc(12px * var(--font-scale, 1)); text-decoration: none; white-space: nowrap;" data-i18n>Telegram Bot</a>
+                  <a class="btn-outline-pill noctra-feedback-btn" id="btn-feedback-github" href="https://github.com/Sqwer2017/noctra-android/issues" target="_blank" rel="noopener noreferrer" style="padding: 6px 14px; font-size: calc(12px * var(--font-scale, 1)); text-decoration: none; white-space: nowrap;" data-i18n>GitHub Issues</a>
+                </div>
+              </div>
+            </div>
+
             <div class="setting-item">
               <div class="setting-item-top" style="align-items: center; justify-content: space-between; gap: 12px;">
                 <div style="display: flex; flex-direction: column; gap: 2px;">
@@ -2659,11 +2745,23 @@
   <div class="modal-backdrop hidden" id="create-playlist-modal">
     <div class="dialog-card">
       <h3>Create playlist</h3>
-      <input type="text" id="new-playlist-input" placeholder="Playlist name..." class="pill-text-input" maxlength="32">
+      <div class="new-playlist-cover-row">
+        <div class="new-playlist-cover-preview" id="new-playlist-cover-preview">
+          <img id="new-playlist-cover-img" src="" alt="" hidden>
+          <svg id="new-playlist-cover-fallback" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+        </div>
+        <div class="new-playlist-cover-actions">
+          <button type="button" class="btn-outline-pill" id="btn-new-playlist-cover" data-i18n>Choose cover</button>
+          <button type="button" class="btn-outline-pill" id="btn-clear-new-playlist-cover" data-i18n hidden>Reset</button>
+        </div>
+        <input type="file" id="new-playlist-cover-file" accept="image/*" style="display:none;">
+      </div>
+      <input type="text" id="new-playlist-input" placeholder="Playlist name..." class="pill-text-input" maxlength="64">
       <div class="dialog-actions">
         <button class="btn-outline-pill" id="btn-cancel-new-playlist">Cancel</button>
         <button class="btn-pill-primary" id="btn-confirm-new-playlist">Create</button>
       </div>
+      <input type="file" id="edit-playlist-cover-file" accept="image/*" style="display:none;">
       <div class="cpm-import-bar">
         <span class="cpm-import-label" data-i18n>Or import one</span>
         <div class="cpm-import-icons">
@@ -3579,10 +3677,6 @@
   <script src="update-notifier.js"></script>
   <script src="lyrics-match.js"></script>
   <script src="encore.js"></script>
-  <script src="assets/peerjs.min.js"></script>
-  <script src="assets/qrcode.js"></script>
-  <script src="sync-core.js"></script>
-  <script src="sync.js"></script>
   <script src="profiles.js"></script>
   <script src="lastfm-core.js"></script>
   <script src="lastfm.js"></script>

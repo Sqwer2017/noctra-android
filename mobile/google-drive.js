@@ -5,16 +5,27 @@
   const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
   // Same file and format as desktop Noctra: an encrypted .rfacc in appDataFolder.
   const FILE_NAME = 'noctra-account.rfacc';
+  const MEDIA_FILE_NAME = 'noctra-media.rfacc';
   const LEGACY_FILE_NAME = 'noctra-backup.json';
   const RFACC_LABEL = 'riff-account-key-v1';
   const PENDING_KEY = 'noctra_gdrive_pending';
   const LAST_KEY = 'noctra_gdrive_last';
   const AUTO_KEY = 'noctra_gdrive_auto';
+  const SYNC_INTERVAL_MS = 30 * 60 * 1000;
+  const MIN_COOLDOWN_MS = 2 * 60 * 1000;
+  const BG_FLUSH_COOLDOWN_MS = 30 * 1000;
+  const FG_CHECK_COOLDOWN_MS = 3 * 60 * 1000;
   const ru = () => localStorage.getItem('muriel_ui_lang') === 'ru';
   const T = (en, ruText) => (ru() ? ruText : en);
   const vault = window.__murielVault ? window.__murielVault('gdrive') : null;
   let busy = false;
   let card = null;
+  let lastBgFlushAt = 0;
+  let lastFgCheckAt = 0;
+
+  function isAutoSyncOn() {
+    return localStorage.getItem(AUTO_KEY) !== '0';
+  }
 
   function readAuth() {
     try {
@@ -139,6 +150,7 @@
     await closeAuthBrowser();
     refreshUI();
     toast(T('Google Drive connected', 'Google Диск подключён'), 'success');
+    if (isAutoSyncOn()) setTimeout(() => smartSync({ mode: 'pull', bypassCooldown: true, showToast: false }), 600);
   }
   async function handleRedirect(rawUrl) {
     const redirectUri = (CFG && CFG.redirectUri) || 'noctra://oauth2redirect';
@@ -225,48 +237,165 @@
       if (ex.effect) dump.riff_user_banner_fx = ex.effect;
       if (typeof ex.avatar === 'string' && ex.avatar.startsWith('data:image/')) dump.riff_user_avatar = ex.avatar;
       if (typeof ex.banner === 'string' && ex.banner.startsWith('data:image/')) dump.riff_user_banner = ex.banner;
+      const ml = localStorage.getItem('muriel_listens_v1') || localStorage.getItem('riff_listens_v1');
+      if (ml) { dump.muriel_listens_v1 = ml; dump.riff_listens_v1 = ml; }
+      const xp = localStorage.getItem('riff_profile_v1') || localStorage.getItem('muriel_profile_v1');
+      if (xp) dump.riff_profile_v1 = xp;
     } catch (e) {}
     return { app: 'Noctra', version: 1, source: 'google-drive', exportedAt: Date.now(), localStorage: dump };
   }
-  async function backup() {
+  async function uploadNamedFile(name, payloadObj) {
+    const body = await encryptRfacc(payloadObj);
+    let file = await findFile(name);
+    if (!file) {
+      const res = await driveFetch('/drive/v3/files?fields=id,name', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, parents: ['appDataFolder'] })
+      });
+      file = await res.json();
+    }
+    const upRes = await driveFetch('/upload/drive/v3/files/' + encodeURIComponent(file.id) + '?uploadType=media&fields=id,modifiedTime,size', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/octet-stream' }, body
+    });
+    const upData = await upRes.json().catch(() => ({}));
+    return { id: file.id, modifiedTime: upData.modifiedTime || '', size: body.length };
+  }
+
+  async function downloadParsedFile(fileObj) {
+    if (!fileObj || !fileObj.id) return null;
+    const B = window.MurielBackup;
+    if (!B) throw new Error(T('Backup reader is not available', 'Модуль резервных копий недоступен'));
+    const res = await driveFetch('/drive/v3/files/' + encodeURIComponent(fileObj.id) + '?alt=media');
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    return B.parseBackupFile(bytes);
+  }
+
+  async function smartSync(opts = {}) {
+    const {
+      mode = 'pull',
+      forcePush = false,
+      bypassCooldown = false,
+      showToast = false
+    } = opts;
+    if (busy || !readAuth()) return false;
+    const CS = window.NoctraCloudSync;
+    if (!CS || !window.MurielBackup) {
+      if (forcePush) return legacyBackup(showToast);
+      return false;
+    }
+
+    busy = true; refreshUI();
+    try {
+      const meta = CS.getMeta();
+      let needPush = forcePush || CS.isDirty();
+      let didPull = false;
+
+      // Lightweight metadata check (~200 bytes)
+      const cloudFile = await findFile(FILE_NAME) || await findFile(LEGACY_FILE_NAME);
+      const cloudModified = (cloudFile && cloudFile.modifiedTime) ? String(cloudFile.modifiedTime) : '';
+      lastFgCheckAt = Date.now();
+
+      if (cloudFile && cloudModified && cloudModified !== meta.lastCloudModifiedTime) {
+        const parsed = await downloadParsedFile(cloudFile);
+        if (parsed) {
+          const cloudMediaHash = String((parsed.syncMeta && parsed.syncMeta.mediaHash) || '');
+          let mediaDoc = null;
+          if (cloudMediaHash && cloudMediaHash !== meta.lastDownloadedMediaHash && cloudMediaHash !== meta.lastUploadedMediaHash) {
+            const mediaFile = await findFile(MEDIA_FILE_NAME);
+            if (mediaFile) {
+              try { mediaDoc = await downloadParsedFile(mediaFile); } catch (_) {}
+            }
+          }
+          const mergeRes = CS.mergeCloudIntoLocal(parsed, mediaDoc);
+          meta.lastCloudModifiedTime = cloudModified;
+          CS.persistMetaNow();
+          didPull = true;
+          if (mergeRes.localChanged) CS.notifyAppReloaded();
+          if (mergeRes.cloudNeedsPush) needPush = true;
+        }
+      } else if (!cloudFile) {
+        needPush = true;
+      }
+
+      let finalSize = Number((cloudFile && cloudFile.size) || (lastInfo() && lastInfo().size)) || 0;
+      let finalModTime = cloudModified || meta.lastCloudModifiedTime;
+
+      const minGap = mode === 'background' ? BG_FLUSH_COOLDOWN_MS : MIN_COOLDOWN_MS;
+      const cooldownOk = forcePush || bypassCooldown || (Date.now() - (Number(meta.lastSyncAt) || 0) >= minGap);
+
+      if (needPush && cooldownOk) {
+        const pkgs = CS.buildSyncPackages({ includeMedia: true });
+        const upAcc = await uploadNamedFile(FILE_NAME, pkgs.accountPayload);
+        if (pkgs.mediaPayload) {
+          await uploadNamedFile(MEDIA_FILE_NAME, pkgs.mediaPayload);
+        }
+        finalSize = upAcc.size || finalSize;
+        finalModTime = upAcc.modifiedTime || finalModTime;
+        CS.markSynced({
+          modifiedTime: finalModTime,
+          mediaHash: pkgs.mediaPayload ? pkgs.mediaHash : ''
+        });
+      } else if (didPull) {
+        CS.markSynced({ modifiedTime: finalModTime });
+      }
+
+      const info = { at: CS.getMeta().lastSyncAt || Date.now(), size: finalSize };
+      localStorage.setItem(LAST_KEY, JSON.stringify(info));
+      if (showToast) toast(T('Synced with Google Drive', 'Синхронизировано с Google Диском'), 'success');
+      refreshUI();
+      return true;
+    } catch (e) {
+      if (showToast) toast(e.message || T('Google Drive sync failed', 'Ошибка синхронизации'), 'error');
+      return false;
+    } finally { busy = false; refreshUI(); }
+  }
+
+  async function legacyBackup(showToast = true) {
     if (busy) return false;
     busy = true; refreshUI();
     try {
       const payload = accountPayload();
-      const body = await encryptRfacc(payload);
-      let file = await findFile();
-      if (!file) {
-        const res = await driveFetch('/drive/v3/files?fields=id,name', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: FILE_NAME, parents: ['appDataFolder'] })
-        });
-        file = await res.json();
-      }
-      await driveFetch('/upload/drive/v3/files/' + encodeURIComponent(file.id) + '?uploadType=media&fields=id,modifiedTime,size', {
-        method: 'PATCH', headers: { 'Content-Type': 'application/octet-stream' }, body
-      });
-      const info = { at: Date.now(), size: body.length };
+      const up = await uploadNamedFile(FILE_NAME, payload);
+      const info = { at: Date.now(), size: up.size };
       localStorage.setItem(LAST_KEY, JSON.stringify(info));
-      toast(T('Backup saved to Google Drive', 'Резервная копия сохранена в Google Диск'), 'success');
+      if (showToast) toast(T('Backup saved to Google Drive', 'Резервная копия сохранена в Google Диск'), 'success');
       refreshUI();
       return true;
     } catch (e) {
-      toast(e.message || T('Google Drive backup failed', 'Не удалось сохранить копию'), 'error');
+      if (showToast) toast(e.message || T('Google Drive backup failed', 'Не удалось сохранить копию'), 'error');
       return false;
     } finally { busy = false; refreshUI(); }
+  }
+
+  async function backup() {
+    return smartSync({ mode: 'push', forcePush: true, bypassCooldown: true, showToast: true });
   }
   async function restore() {
     if (!readAuth()) { toast(T('Sign in to Google Drive first', 'Сначала войдите в Google Диск')); return; }
     if (!window.confirm(T('Replace this profile with the Google Drive backup? Noctra will restart.', 'Заменить текущий профиль резервной копией из Google Диска? Noctra перезапустится.'))) return;
     busy = true; refreshUI();
     try {
-      const file = await findFile() || await findFile(LEGACY_FILE_NAME);
+      const file = await findFile(FILE_NAME) || await findFile(LEGACY_FILE_NAME);
       if (!file) throw new Error(T('No backup found on Google Drive', 'В Google Диске нет резервной копии'));
-      const res = await driveFetch('/drive/v3/files/' + encodeURIComponent(file.id) + '?alt=media');
-      const bytes = new Uint8Array(await res.arrayBuffer());
       const B = window.MurielBackup;
       if (!B) throw new Error(T('Backup reader is not available', 'Модуль резервных копий недоступен'));
-      const parsed = await B.parseBackupFile(bytes);
+      const parsed = await downloadParsedFile(file);
+      const mediaFile = await findFile(MEDIA_FILE_NAME);
+      let mediaDoc = null;
+      if (mediaFile) {
+        try { mediaDoc = await downloadParsedFile(mediaFile); } catch (_) {}
+      }
+      if (mediaDoc && mediaDoc.localStorage) {
+        parsed.localStorage = Object.assign({}, parsed.localStorage || {}, mediaDoc.localStorage);
+      }
+      if (mediaDoc && mediaDoc.extraMedia && parsed.localStorage) {
+        let curEx = {};
+        try { curEx = JSON.parse(parsed.localStorage.noctra_profile_extra_v1 || '{}') || {}; } catch (_) {}
+        for (const [pid, m] of Object.entries(mediaDoc.extraMedia)) {
+          curEx[pid] = Object.assign({}, curEx[pid] || {}, m);
+        }
+        parsed.localStorage.noctra_profile_extra_v1 = JSON.stringify(curEx);
+      }
       const P = window.MurielProfiles;
       const me = P && typeof P.current === 'function' ? P.current() : null;
       const isDevice = (k) => !!(P && typeof P.isDevice === 'function' && P.isDevice(k));
@@ -282,9 +411,20 @@
       // The desktop account carries profile fields under riff_user_* and its XP under
       // riff_profile_v1; the mobile profile reads its own extras shape and XP key.
       const raw = (parsed && parsed.localStorage) || parsed || {};
-      const rawStr = (k) => (typeof raw[k] === 'string' ? raw[k] : null);
-      const xp = rawStr('riff_profile_v1');
+      const rawStr = (k) => (typeof raw[k] === 'string' ? raw[k] : (typeof raw[k] === 'object' && raw[k] ? JSON.stringify(raw[k]) : null));
+      const xp = rawStr('riff_profile_v1') || rawStr('muriel_profile_v1');
       if (xp) { try { localStorage.setItem('riff_profile_v1', xp); } catch (e) {} }
+      const listens = rawStr('muriel_listens_v1') || rawStr('riff_listens_v1') || rawStr('noctra_listens_v1');
+      if (listens) {
+        try {
+          localStorage.setItem('muriel_listens_v1', listens);
+          localStorage.setItem('riff_listens_v1', listens);
+        } catch (e) {}
+      }
+      const rawExtra = rawStr('noctra_profile_extra_v1');
+      if (rawExtra) {
+        try { localStorage.setItem('noctra_profile_extra_v1', rawExtra); } catch (e) {}
+      }
       const nickname = (rawStr('riff_user_nickname') || rawStr('muriel_user_nickname') || '').trim();
       if (nickname && me && P && typeof P.update === 'function') {
         try { P.update(me.id, { name: nickname.slice(0, 32) }); } catch (e) {}
@@ -345,7 +485,7 @@
     if (lastEl) lastEl.textContent = last && last.at ? T('Last backup: ' + when(last.at), 'Последняя копия: ' + when(last.at)) : T('No backup yet', 'Резервной копии пока нет');
     const auto = card.querySelector('#gd-auto');
     if (auto) {
-      auto.classList.toggle('active', localStorage.getItem(AUTO_KEY) === '1');
+      auto.classList.toggle('active', isAutoSyncOn());
       auto.disabled = !connected;
     }
     card.querySelectorAll('#gd-backup,#gd-restore').forEach((b) => { b.disabled = !connected || busy; });
@@ -375,7 +515,7 @@
       <div id="gd-panel" hidden style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">
         <div class="gd-meta"><span id="gd-last" data-no-i18n></span><span id="gd-info" data-no-i18n></span></div>
         <div class="gd-actions"><button type="button" class="btn-pill-primary" id="gd-backup" data-no-i18n>${T('Back up now', 'Сохранить сейчас')}</button><button type="button" class="btn-outline-pill" id="gd-restore" data-no-i18n>${T('Restore', 'Восстановить')}</button></div>
-        <div class="gd-auto"><span data-no-i18n>${T('Automatic backup every 6 hours', 'Автоматическая копия каждые 6 часов')}</span><button type="button" class="effect-switch-btn" id="gd-auto"><span class="thumb"></span></button></div>
+        <div class="gd-auto"><span data-no-i18n>${T('Auto-sync (30 min, launch & background)', 'Автосинхронизация (30 мин, запуск и фон)')}</span><button type="button" class="effect-switch-btn" id="gd-auto"><span class="thumb"></span></button></div>
       </div>`;
     group.insertBefore(card, group.querySelector('.setting-item') || null);
     card.querySelector('#gd-login').addEventListener('click', async () => { busy = true; refreshUI(); await login(); busy = false; refreshUI(); });
@@ -383,25 +523,58 @@
     card.querySelector('#gd-backup').addEventListener('click', backup);
     card.querySelector('#gd-restore').addEventListener('click', restore);
     card.querySelector('#gd-auto').addEventListener('click', () => {
-      const next = localStorage.getItem(AUTO_KEY) !== '1';
+      const next = !isAutoSyncOn();
       localStorage.setItem(AUTO_KEY, next ? '1' : '0');
       refreshUI();
-      toast(next ? T('Automatic backup enabled', 'Автоматическая копия включена') : T('Automatic backup disabled', 'Автоматическая копия выключена'));
-      if (next) autoCheck();
+      toast(next ? T('Auto-sync enabled', 'Автосинхронизация включена') : T('Auto-sync disabled', 'Автосинхронизация выключена'));
+      if (next) smartSync({ mode: 'pull', bypassCooldown: true, showToast: false });
     });
     refreshUI();
   }
   async function autoCheck() {
-    if (localStorage.getItem(AUTO_KEY) !== '1' || !readAuth()) return;
+    if (!isAutoSyncOn() || !readAuth()) return;
+    const CS = window.NoctraCloudSync;
+    if (CS && !CS.isDirty()) return;
     const last = lastInfo();
-    if (last && last.at && Date.now() - last.at < 6 * 60 * 60 * 1000) return;
-    await backup();
+    const meta = CS ? CS.getMeta() : null;
+    const lastAt = Math.max(Number(last && last.at) || 0, Number(meta && meta.lastSyncAt) || 0);
+    if (lastAt && Date.now() - lastAt < SYNC_INTERVAL_MS) return;
+    await smartSync({ mode: 'push', showToast: false });
+  }
+  function onGoBackground() {
+    if (!isAutoSyncOn() || !readAuth()) return;
+    const CS = window.NoctraCloudSync;
+    if (CS) CS.persistMetaNow();
+    if (!CS || !CS.isDirty()) return;
+    const now = Date.now();
+    if (now - lastBgFlushAt < BG_FLUSH_COOLDOWN_MS) return;
+    lastBgFlushAt = now;
+    smartSync({ mode: 'background', bypassCooldown: false, showToast: false });
+  }
+  function onGoForeground() {
+    if (!isAutoSyncOn() || !readAuth()) return;
+    const now = Date.now();
+    if (now - lastFgCheckAt < FG_CHECK_COOLDOWN_MS) return;
+    smartSync({ mode: 'pull', showToast: false });
   }
   function start() {
     addCard();
     setupRedirect();
-    setTimeout(autoCheck, 2500);
-    setInterval(autoCheck, 15 * 60 * 1000);
+    if (isAutoSyncOn() && readAuth()) {
+      setTimeout(() => smartSync({ mode: 'pull', showToast: false }), 2200);
+    }
+    setInterval(autoCheck, 5 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) onGoBackground();
+      else onGoForeground();
+    });
+    const AppPlugin = plugin('App');
+    if (AppPlugin && AppPlugin.addListener) {
+      AppPlugin.addListener('appStateChange', (st) => {
+        if (st && st.isActive === false) onGoBackground();
+        else if (st && st.isActive === true) onGoForeground();
+      });
+    }
   }
   if (document.readyState === 'complete' || document.readyState === 'interactive') start();
   else document.addEventListener('DOMContentLoaded', start, { once: true });

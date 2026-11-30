@@ -21,7 +21,8 @@ function silentWav(rate = 8000) {
 }
 
 module.exports = function backgroundAudio() {
-  if (Capacitor.getPlatform() !== 'ios') return;
+  const plat = Capacitor.getPlatform();
+  if (plat !== 'ios' && plat !== 'android') return;
   const core = () => window.MurielCore;
   let silence = null;
   let capTimer = null;

@@ -134,11 +134,11 @@
   const fileName = (name, ext) => `${clip(name, 60).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/^\.+/, '') || 'muriel'}.${ext}`;
 
   // ---------- backups ----------
-  const KEY_RE = /^(?:muriel|devsize)_[A-Za-z0-9_.:-]{1,80}$/;
+  const KEY_RE = /^(?:muriel|devsize|noctra|riff)_[A-Za-z0-9_.:-]{1,80}$/;
   // never written by a restore, never in a backup: the sync link (and which devices are in it), the profile list,
   // logins, phone logs, and things that only mean something on the device they were made on
   // (a Riff file also carries its Last.fm login in plain text: Noctra keeps logins in the server's vault instead)
-  const NEVER = [/^muriel_sync_/, /^muriel_p:/, /^muriel_secret_/, /^muriel_profiles?(?:_|$)/, /^muriel_debug_log$/,
+  const NEVER = [/^muriel_sync_/, /^muriel_p:/, /^muriel_secret_/, /^muriel_profiles(?:_|$)/, /^muriel_profile_id$/, /^muriel_debug_log$/,
     /^muriel_custom_css/, /^muriel_bg_(?:url|vpath)$/, /^muriel_banner_media$/, /^muriel_lastfm_(?!enabled$)/];
   const neverKey = (k) => NEVER.some((re) => re.test(k));
   function backupKeyAllowed(key, isDevice) {
@@ -220,7 +220,7 @@
     let raw = null;
     if (obj.kind === 'muriel-backup' && isObj(obj.data)) { source = 'muriel'; raw = obj.data; }
     else if (isObj(obj.localStorage) && (obj.app === 'Riff' || obj.app === 'Noctra')) { source = 'riff'; raw = obj.localStorage; }
-    if (!raw) throw new Error("That file isn't a Noctra backup or a Riff account file");
+    if (!raw) throw new Error("That file isn't a Noctra backup or account file");
     const entries = {};
     const skipped = [];
     let total = 0;
@@ -240,6 +240,12 @@
       total += k.length + v.length;
       if (total > LIMITS.totalBytes) throw new Error('That backup is too big to restore');
       entries[k] = v;
+      if (k === 'muriel_profile_v1') { entries['riff_profile_v1'] = v; entries['devsize_pc_profile_v1'] = v; }
+      else if (k === 'riff_profile_v1') { entries['muriel_profile_v1'] = v; entries['devsize_pc_profile_v1'] = v; }
+      else if (k === 'muriel_user_avatar') { entries['riff_user_avatar'] = v; }
+      else if (k === 'riff_user_avatar') { entries['muriel_user_avatar'] = v; }
+      else if (k === 'muriel_user_banner') { entries['riff_user_banner'] = v; }
+      else if (k === 'riff_user_banner') { entries['muriel_user_banner'] = v; }
     }
     const count = (k) => { try { const v = JSON.parse(entries[k] || '[]'); return Array.isArray(v) ? v.length : 0; } catch (e) { return 0; } };
     return {
@@ -276,7 +282,7 @@
 
   async function readRiffAccount(bytes) {
     const subtle = typeof crypto !== 'undefined' && crypto.subtle;
-    if (!subtle || typeof DecompressionStream !== 'function') throw new Error("This device can't open Riff account files");
+    if (!subtle || typeof DecompressionStream !== 'function') throw new Error("This device can't open account files");
     if (!isRiffAccount(bytes)) throw new Error("That file isn't a Riff account file");
     const keyBytes = await subtle.digest('SHA-256', new TextEncoder().encode('riff-account-key-v1'));
     const key = await subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['decrypt']);
@@ -287,9 +293,9 @@
     sealed.set(body);
     sealed.set(tag, body.length);
     let plain;
-    try { plain = new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv, tagLength: 128 }, key, sealed)); } catch (e) { throw new Error('That Riff account file is damaged'); }
+    try { plain = new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv, tagLength: 128 }, key, sealed)); } catch (e) { throw new Error('That account file is damaged'); }
     const json = new TextDecoder().decode(await inflateRaw(plain, LIMITS.totalBytes * 2));
-    try { return JSON.parse(json); } catch (e) { throw new Error('That Riff account file is damaged'); }
+    try { return JSON.parse(json); } catch (e) { throw new Error('That account file is damaged'); }
   }
 
   // bytes of a picked backup file -> its parsed contents

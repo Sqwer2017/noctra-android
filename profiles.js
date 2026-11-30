@@ -16,7 +16,33 @@
     const n = parseInt(String(hex).slice(1), 16) || 0;
     return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.6 ? '#1D1B20' : '#FFFFFF';
   };
-  const avatar = (p, size = '') => `<span class="profile-avatar${size ? ` ${size}` : ''}${p.emoji ? ' emoji' : ''}" style="background:${p.color};color:${inkOn(p.color)}" aria-hidden="true">${esc(p.emoji || initial(p.name))}</span>`;
+  const getCustomAvatarFor = (p) => {
+    try {
+      const r = JSON.parse(localStorage.getItem('riff_profile_v1') || '{}');
+      if (r && typeof r.avatar === 'string' && r.avatar) return r.avatar;
+      if (r && r.user && typeof r.user.avatar === 'string' && r.user.avatar) return r.user.avatar;
+    } catch (_) {}
+    try {
+      const ex = JSON.parse(localStorage.getItem('noctra_profile_extra_v1') || '{}');
+      const id = (p && (p.id || p.name)) || (P.current && P.current() && (P.current().id || P.current().name)) || 'default';
+      if (ex[id] && ex[id].avatar) return ex[id].avatar;
+      for (const k of Object.keys(ex)) {
+        if (ex[k] && ex[k].avatar) return ex[k].avatar;
+      }
+    } catch (_) {}
+    try {
+      const u = localStorage.getItem('riff_user_avatar') || localStorage.getItem('muriel_user_avatar');
+      if (u) return u;
+    } catch (_) {}
+    return '';
+  };
+  const avatar = (p, size = '') => {
+    const custom = getCustomAvatarFor(p);
+    if (custom) {
+      return `<span class="profile-avatar${size ? ` ${size}` : ''} has-custom-avatar" style="background:${p.color};background-image:url('${custom.replace(/'/g, "\\\'")}');background-size:cover;background-position:center;color:transparent;" aria-hidden="true"></span>`;
+    }
+    return `<span class="profile-avatar${size ? ` ${size}` : ''}${p.emoji ? ' emoji' : ''}" style="background:${p.color};color:${inkOn(p.color)}" aria-hidden="true">${esc(p.emoji || initial(p.name))}</span>`;
+  };
   // '1 playlist' / '{0} playlists', each translated as a whole
   const plural = (n, one, many) => (n === 1 ? I18n.T(`1 ${one}`) : I18n.Tf(`{0} ${many}`, n));
 
@@ -260,4 +286,5 @@
   mount();
   // another language, or its words just came in: names and counts are put together here
   window.addEventListener('muriel:i18n', () => { if (!editing && !adding) render(); });
+  window.addEventListener('noctra:profile-updated', () => { render(); });
 })();

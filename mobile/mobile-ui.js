@@ -552,11 +552,11 @@
         const on = isl.enabled(st);
         sw.classList.toggle('active', on);
         let need = '';
-        if (on && !st.notifications) { need = ' Allow Noctra’s notifications for it.'; fix.textContent = 'Allow'; }
+        if (on && !st.notifications) { need = ' Allow Noctra’s notifications for it.'; fix.textContent = (window.MurielI18n && window.MurielI18n.T) ? window.MurielI18n.T('Allow') : 'Allow'; }
         else if (on && !st.promoted) {
           need = st.vendor === 'oplus' ? ' Turn on “Show Live Updates on Live Alerts” for Noctra in the phone’s settings.'
             : ' Live updates are turned off for Noctra in the phone’s settings.';
-          fix.textContent = 'Settings';
+          fix.textContent = (window.MurielI18n && window.MurielI18n.T) ? window.MurielI18n.T('Settings') : 'Settings';
         }
         hint.textContent = about + need;
         fix.style.display = need ? '' : 'none';
@@ -626,21 +626,48 @@
   function openRail() {
     if (!isOn()) return;
     root.classList.add('mobile-side-nav-open');
+    document.body.classList.add('mobile-side-nav-open');
     if (pull) pull.setAttribute('aria-expanded', 'true');
+    syncMobileDockVisibility();
   }
   function closeRail() {
     root.classList.remove('mobile-side-nav-open');
+    document.body.classList.remove('mobile-side-nav-open');
     if (pull) pull.setAttribute('aria-expanded', 'false');
+    syncMobileDockVisibility();
+  }
+  function syncMobileDockVisibility() {
+    const dock = document.getElementById('mobile-dock');
+    if (!dock) return;
+    const sidebar = document.getElementById('sidebar');
+    const playbar = document.getElementById('playbar');
+    const sideNavActive = isOn();
+    const sidebarInDock = !sideNavActive && sidebar && sidebar.parentElement === dock && !sidebar.classList.contains('hidden');
+    const playbarInDock = playbar && playbar.parentElement === dock && !playbar.classList.contains('hidden') && !document.body.classList.contains('np-open');
+    const hideDock = (!sidebarInDock && !playbarInDock) || dock.children.length === 0;
+    dock.classList.toggle('hidden', hideDock);
   }
   function setHiddenNav(on, persist = true) {
     root.classList.toggle('mobile-side-nav', !!on);
     if (!on) closeRail();
+    const sidebar = document.getElementById('sidebar');
+    const playbar = document.getElementById('playbar');
+    if (on) {
+      root.classList.remove('has-dock');
+      if (sidebar && sidebar.parentElement !== document.body) document.body.appendChild(sidebar);
+      if (playbar && playbar.parentElement !== document.body) document.body.appendChild(playbar);
+    } else {
+      const dock = ensureMobileDock();
+      if (dock && sidebar && sidebar.parentElement !== dock) dock.appendChild(sidebar);
+    }
     if (persist) {
       try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) {}
     }
     const toggle = document.getElementById('btn-mobile-hidden-nav');
     if (toggle) toggle.classList.toggle('active', !!on);
+    syncMobileDockVisibility();
   }
+  window.__noctraSetSideNav = setHiddenNav;
 
   function ensureMobileDock() {
     let dock = document.getElementById('mobile-dock');
@@ -814,7 +841,7 @@
     if (!playlists.length) {
       const empty = document.createElement('div');
       empty.className = 'mobile-playlists-empty';
-      empty.textContent = 'No playlists yet. Create your first one.';
+      empty.textContent = (window.MurielI18n && window.MurielI18n.T) ? window.MurielI18n.T('No playlists yet. Create your first one.') : (localStorage.getItem('muriel_ui_lang') === 'ru' ? 'Пока нет плейлистов. Создайте свой первый.' : 'No playlists yet. Create your first one.');
       listEl.appendChild(empty);
       return;
     }
@@ -858,11 +885,13 @@
 
   function open() {
     if (!page) return;
-    render();
     page.classList.add('open');
     document.documentElement.classList.add('mobile-playlists-open');
     const drawer = document.getElementById('rail-drawer');
     if (drawer) drawer.classList.add('hidden');
+    requestAnimationFrame(() => {
+      render();
+    });
   }
 
   function close() {
@@ -960,11 +989,14 @@
     const target = selector && document.querySelector(selector);
     if (!target) { next(); return; }
     const r = target.getBoundingClientRect();
+    const mz = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mobile-zoom')) || 1;
+    const vw = window.innerWidth / mz;
+    const vh = window.innerHeight / mz;
     const pad = 8;
-    const top = Math.max(6, r.top - pad);
-    const left = Math.max(6, r.left - pad);
-    const width = Math.min(window.innerWidth - 12, r.width + pad * 2);
-    const height = Math.min(window.innerHeight - 12, r.height + pad * 2);
+    const top = Math.max(6, (r.top / mz) - pad);
+    const left = Math.max(6, (r.left / mz) - pad);
+    const width = Math.min(vw - 12, (r.width / mz) + pad * 2);
+    const height = Math.min(vh - 12, (r.height / mz) + pad * 2);
     spot.style.top = `${top}px`;
     spot.style.left = `${left}px`;
     spot.style.width = `${width}px`;
@@ -972,10 +1004,11 @@
     const cardH = card.offsetHeight || 150;
     const below = top + height + 14;
     const above = top - cardH - 14;
-    card.style.top = `${Math.max(12, below + cardH < window.innerHeight - 8 ? below : above)}px`;
-    titleEl.textContent = item.title;
-    bodyEl.textContent = item.body;
-    nextBtn.textContent = step === steps.length - 1 ? 'Done' : 'Next';
+    card.style.top = `${Math.max(12, below + cardH < vh - 8 ? below : above)}px`;
+    const _t = (k) => (window.MurielI18n && typeof window.MurielI18n.T === 'function') ? window.MurielI18n.T(k) : k;
+    titleEl.textContent = _t(item.title);
+    bodyEl.textContent = _t(item.body);
+    nextBtn.textContent = _t(step === steps.length - 1 ? 'Done' : 'Next');
   }
 
   function next() {
@@ -988,7 +1021,7 @@
     if (localStorage.getItem(KEY) === '1') return;
     root = document.createElement('div');
     root.id = 'noctra-tour';
-    root.innerHTML = `<div id="noctra-tour-spot"></div><div id="noctra-tour-card"><h3></h3><p></p><div id="noctra-tour-actions"><button type="button" id="noctra-tour-skip">Skip tour</button><button type="button" id="noctra-tour-next">Next</button></div></div>`;
+    root.innerHTML = `<div id="noctra-tour-spot"></div><div id="noctra-tour-card"><h3></h3><p></p><div id="noctra-tour-actions"><button type="button" id="noctra-tour-skip">${(window.MurielI18n&&window.MurielI18n.T)?window.MurielI18n.T('Skip tour'):'Skip tour'}</button><button type="button" id="noctra-tour-next">${(window.MurielI18n&&window.MurielI18n.T)?window.MurielI18n.T('Next'):'Next'}</button></div></div>`;
     document.body.appendChild(root);
     spot = root.querySelector('#noctra-tour-spot');
     card = root.querySelector('#noctra-tour-card');
@@ -1022,7 +1055,7 @@
     const btn = document.createElement('button');
     btn.id = 'settings-mobile-account';
     btn.type = 'button';
-    btn.innerHTML = `<span class="profile-avatar" style="background:${color};color:#fff">${initial}</span><span class="acc-meta"><span class="acc-name"></span><span class="acc-sub">Account</span></span><svg class="acc-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>`;
+    btn.innerHTML = `<span class="profile-avatar" style="background:${color};color:#fff">${initial}</span><span class="acc-meta"><span class="acc-name"></span><span class="acc-sub" data-i18n>Account</span></span><svg class="acc-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>`;
     btn.querySelector('.acc-name').textContent = name;
     btn.addEventListener('click', () => {
       const target = nav.querySelector('.settings-nav-btn[data-cat="profiles"]');
@@ -1033,16 +1066,16 @@
   const go = () => { addAccount(); };
   if (document.readyState === 'complete' || document.readyState === 'interactive') go();
   else document.addEventListener('DOMContentLoaded', go, { once: true });
-  window.addEventListener('muriel:ready', go, { once: true });
+  window.addEventListener('muriel:ready', () => { go(); const gh = document.getElementById('btn-feedback-github'); if (gh) gh.href = 'https://github.com/Sqwer2017/noctra-android/issues'; }, { once: true });
 })();
 
-/* Noctra: compact player waveform timeline. It doubles as the seek bar. */
+/* Noctra: compact player PC-style background sound wave visualizer. */
 (() => {
   if (!document.documentElement.classList.contains('is-mobile')) return;
   const canvas = document.getElementById('noctra-mini-wave');
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
-  let cw = 0, ch = 0, dpr = 1, raf = 0, lastKey = '', seed = 7, dragging = false;
+  let cw = 0, ch = 0, dpr = 1, raf = 0, lastKey = '', seed = 7;
   let cachedPrimary = '#d0bcff', cachedOn = '#ffffff';
   const core = () => window.MurielCore;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1065,119 +1098,72 @@
       ? audio.duration : Number(track && track.duration) || 0;
     const current = audio && Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
     const key = track ? String(track.id || '') + '|' + String(track.title || '') : 'none';
-    return { core: c, audio, track, duration, current, playing: !!(c && c.state && c.state.isPlaying), key };
+    const playing = !!(c && c.state && c.state.isPlaying) || !!(audio && !audio.paused && !audio.ended);
+    return { core: c, audio, track, duration, current, playing, key };
   }
   function draw(ts) {
-    if (!cw || !ch) return;
+    raf = 0;
+    if (!cw || !ch) {
+      resize();
+      if (!cw || !ch) return;
+    }
+    if (document.body.classList.contains('np-open')) return;
     const st = trackState();
-    if (st.key !== lastKey) { lastKey = st.key; seed = hash(st.key) || 7; }
+    if (st.key !== lastKey) { lastKey = st.key; seed = hash(st.key) || 7; refreshColors(); }
     const ratio = st.duration > 0 ? clamp(st.current / st.duration, 0, 1) : 0;
     if (window.NoctraWaveRenderer) {
-      window.NoctraWaveRenderer.draw(ctx, { w: cw, h: ch, ratio, playing: st.playing, ts, seed, primary: cachedPrimary, on: cachedOn });
-      raf = st.playing ? requestAnimationFrame(draw) : 0;
+      const keepAlive = window.NoctraWaveRenderer.draw(ctx, {
+        w: cw,
+        h: ch,
+        ratio,
+        playing: st.playing,
+        ts: ts || performance.now(),
+        seed,
+        primary: cachedPrimary,
+        on: cachedOn,
+        isMini: true,
+        canvas
+      });
+      if (st.playing || keepAlive) raf = requestAnimationFrame(draw);
       return;
     }
-    const n = Math.max(28, Math.min(64, Math.floor(cw / 5)));
-    const gap = 1.3;
-    const bw = Math.max(1.4, (cw - gap * (n - 1)) / n);
-    const phase = st.playing ? ts * 0.0045 : 0;
-    ctx.clearRect(0, 0, cw, ch);
-    for (let i = 0; i < n; i++) {
-      const p = i / Math.max(1, n - 1);
-      const base = 0.32 + 0.68 * Math.abs(Math.sin((i + (seed % 19)) * 0.71 + seed * 0.013));
-      const wobble = st.playing ? 0.30 * Math.sin(ts * 0.006 + i * 0.57) : 0.08 * Math.sin(i * 0.8 + seed);
-      const envelope = Math.pow(Math.sin(p * Math.PI), 0.55);
-      const amp = clamp(base + wobble, 0.12, 1) * envelope;
-      const bh = 2 + amp * (ch - 5);
-      const x = i * (bw + gap);
-      const played = p <= ratio;
-      ctx.globalAlpha = played ? 0.96 : 0.25;
-      ctx.fillStyle = played ? cachedPrimary : cachedOn;
-      ctx.fillRect(x, (ch - bh) / 2, bw, bh);
-    }
-    const px = clamp(ratio, 0, 1) * cw;
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = cachedPrimary;
-    ctx.shadowColor = cachedPrimary;
-    ctx.shadowBlur = 8;
-    ctx.fillRect(Math.max(0, px - 0.75), 1, 1.5, ch - 2);
-    ctx.shadowBlur = 0;
     if (st.playing) raf = requestAnimationFrame(draw);
-    else raf = 0;
   }
   function kick() {
     if (!raf) raf = requestAnimationFrame(draw);
   }
   function resize() {
     const r = canvas.getBoundingClientRect();
-    if (!r.width || !r.height) return;
+    const parent = canvas.parentElement;
+    const w = r.width || (parent ? parent.clientWidth : 0);
+    const h = r.height || (parent ? parent.clientHeight : 0);
+    if (!w || !h) return;
     dpr = window.devicePixelRatio || 1;
-    cw = r.width; ch = r.height;
+    cw = w; ch = h;
     canvas.width = Math.round(cw * dpr);
     canvas.height = Math.round(ch * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     kick();
   }
-  function seekAt(clientX) {
-    const st = trackState();
-    if (!st.duration || !st.core || typeof st.core.seek !== 'function') return;
-    const r = canvas.getBoundingClientRect();
-    const ratio = clamp((clientX - r.left) / Math.max(1, r.width), 0, 1);
-    st.core.seek(ratio * st.duration);
-    kick();
-  }
-  let waveTouchInitialTime = null;
-  canvas.addEventListener('pointerdown', (e) => {
-    e.preventDefault(); e.stopPropagation();
-    dragging = true;
-    const st = trackState();
-    waveTouchInitialTime = (st.audio && Number.isFinite(st.audio.currentTime)) ? st.audio.currentTime : 0;
-    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
-    if (e.pointerType !== 'touch') {
-      seekAt(e.clientX);
-    }
-  });
-  canvas.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
-    e.preventDefault(); e.stopPropagation();
-    seekAt(e.clientX);
-  });
-  const endDrag = (e) => {
-    if (dragging) {
-      if (e.type === 'pointerup') {
-        seekAt(e.clientX);
-      } else if (e.type === 'pointercancel' && waveTouchInitialTime !== null) {
-        // Rollback on pointercancel (system back swipe / palm touch)
-        const st = trackState();
-        if (st.core && typeof st.core.seek === 'function') st.core.seek(waveTouchInitialTime);
-        kick();
-      }
-    }
-    dragging = false;
-    waveTouchInitialTime = null;
-    try { e.stopPropagation(); } catch (_) {}
-  };
-  canvas.addEventListener('pointerup', endDrag);
-  canvas.addEventListener('pointercancel', endDrag);
-  canvas.addEventListener('click', (e) => e.stopPropagation());
-  canvas.addEventListener('keydown', (e) => {
-    const st = trackState();
-    if (!st.audio || !st.duration) return;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-      e.preventDefault();
-      const step = e.key === 'ArrowRight' ? 5 : -5;
-      st.core.seek(clamp((st.audio.currentTime || 0) + step, 0, st.duration));
-      kick();
-    }
-  });
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', () => setTimeout(resize, 250));
-  window.addEventListener('muriel:track', () => { refreshColors(); kick(); });
-  const audio = (core() && core().audio) || document.querySelector('audio');
-  if (audio) ['play','pause','seeked','timeupdate','loadedmetadata','durationchange'].forEach((ev) => audio.addEventListener(ev, kick));
-  setInterval(() => { refreshColors(); if (core() && core().state && core().state.isPlaying) kick(); }, 900);
+  window.addEventListener('muriel:track', () => { refreshColors(); resize(); kick(); });
+  const bindAudio = () => {
+    const audio = (core() && core().audio) || document.querySelector('audio');
+    if (audio && !audio._miniWaveBound) {
+      audio._miniWaveBound = true;
+      ['play','playing','pause','seeked','timeupdate','loadedmetadata','durationchange'].forEach((ev) => audio.addEventListener(ev, kick));
+    }
+  };
+  bindAudio();
+  setInterval(() => {
+    bindAudio();
+    refreshColors();
+    const st = trackState();
+    if (st.playing) kick();
+  }, 600);
   if (window.ResizeObserver) new ResizeObserver(resize).observe(canvas);
-  setTimeout(() => { refreshColors(); resize(); }, 800);
+  setTimeout(() => { refreshColors(); resize(); }, 500);
 })();
 
 /* Noctra: ambient waveform behind the full Now Playing controls. */
@@ -1284,11 +1270,55 @@
 (() => {
   const KEY = 'noctra_wave_style';
   const styles = ['bars', 'wave', 'ribbon', 'aurora'];
+  let miniSpringNodes = new Float32Array(36);
+  let miniPhase = 0;
+
   function getStyle() {
-    const v = localStorage.getItem(KEY);
+    const v = localStorage.getItem(KEY) || localStorage.getItem('muriel_viz_style');
     return styles.includes(v) ? v : 'wave';
   }
-  function heights(n, seed, playing, ts) {
+  function heights(n, seed, playing, ts, isMini) {
+    if (isMini) {
+      const count = 36;
+      if (miniSpringNodes.length !== count) miniSpringNodes = new Float32Array(count);
+      if (playing) miniPhase += 0.085;
+      const t = (ts || performance.now()) * 0.001;
+      const beatPulse = playing
+        ? (0.52 + 0.28 * Math.sin(t * 5.8 + (seed % 11)) + 0.20 * Math.cos(t * 9.3 - (seed % 7)))
+        : 0;
+      let anyActive = false;
+      const out = new Array(count);
+      for (let i = 0; i < count; i++) {
+        const normX = i / Math.max(1, count - 1);
+        const centerDist = Math.abs(normX - 0.5) * 2;
+        const windowEnv = Math.pow(Math.sin(normX * Math.PI), 0.56);
+        let target = 0.05 * windowEnv;
+        if (playing) {
+          const symIdx = Math.floor(centerDist * 17);
+          const bassBoost = Math.max(0, 1 - centerDist * 0.68);
+          const wave1 = Math.abs(Math.sin(symIdx * 0.62 - miniPhase * 1.15 + (seed % 17) * 0.3));
+          const wave2 = Math.abs(Math.cos(i * 0.48 + miniPhase * 0.85 + (seed % 13) * 0.5));
+          const wave3 = 0.5 + 0.5 * Math.sin(symIdx * 1.1 + t * 7.4);
+          const energy = (wave1 * 0.46 + wave2 * 0.32 + wave3 * 0.22) * (0.45 + 0.55 * bassBoost * beatPulse);
+          target = Math.max(0.06, Math.min(0.95, energy * 1.25 * windowEnv));
+        }
+        const cur = miniSpringNodes[i] || 0;
+        const next = target > cur ? cur + (target - cur) * 0.55 : cur + (target - cur) * 0.18;
+        miniSpringNodes[i] = next < 0.01 ? 0 : next;
+        if (Math.abs(miniSpringNodes[i] - target) > 0.012) anyActive = true;
+        out[i] = miniSpringNodes[i];
+      }
+      // Smooth 3-tap spatial filter like PC drawConnectedLiquidWave
+      const smoothed = new Array(count);
+      for (let i = 0; i < count; i++) {
+        const prev = out[Math.max(0, i - 1)];
+        const cur = out[i];
+        const nxt = out[Math.min(count - 1, i + 1)];
+        smoothed[i] = prev * 0.2 + cur * 0.6 + nxt * 0.2;
+      }
+      smoothed._anyActive = anyActive;
+      return smoothed;
+    }
     const out = new Array(n);
     for (let i = 0; i < n; i++) {
       const p = i / Math.max(1, n - 1);
@@ -1322,11 +1352,66 @@
     ctx.closePath();
   }
   function draw(ctx, o) {
-    const { w, h, ratio, playing, ts, seed, primary, on } = o;
+    const { w, h, ratio, playing, ts, seed, primary, isMini } = o;
     const style = o.style || getStyle();
-    const n = Math.max(24, Math.min(84, Math.floor(w / (h > 60 ? 7 : 5))));
-    const hs = heights(n, seed, playing, ts);
+    const n = isMini ? 36 : Math.max(24, Math.min(84, Math.floor(w / (h > 60 ? 7 : 5))));
+    const hs = heights(n, seed, playing, ts, isMini);
     ctx.clearRect(0, 0, w, h);
+
+    if (isMini) {
+      const count = hs.length;
+      if (style === 'bars') {
+        const gap = 2.2;
+        const bw = Math.max(2, (w - gap * (count - 1)) / count);
+        ctx.fillStyle = primary;
+        for (let i = 0; i < count; i++) {
+          const bh = Math.max(2, hs[i] * (h - 6));
+          const x = i * (bw + gap);
+          ctx.globalAlpha = 0.85;
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(x, h - bh, bw, bh, 2);
+          else ctx.rect(x, h - bh, bw, bh);
+          ctx.fill();
+        }
+      } else if (style === 'ribbon') {
+        const layers = [
+          { amp: 0.86, off: 0, width: 2.2, alpha: 0.92 },
+          { amp: 0.62, off: 4, width: 1.4, alpha: 0.48 },
+          { amp: 0.38, off: 8, width: 1.0, alpha: 0.26 }
+        ];
+        for (const l of layers) {
+          ctx.save();
+          ctx.globalAlpha = l.alpha;
+          ctx.strokeStyle = primary;
+          ctx.lineWidth = l.width;
+          ctx.lineCap = 'round';
+          ctx.shadowColor = primary;
+          ctx.shadowBlur = 6;
+          trace(ctx, hs, w, h, l.amp, l.off);
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else {
+        // PC-style connected liquid wave / aurora across the mini-player
+        ctx.save();
+        const grad = ctx.createLinearGradient(0, 4, 0, h);
+        grad.addColorStop(0, primary);
+        grad.addColorStop(1, 'rgba(0,0,0,0.08)');
+        ctx.globalAlpha = style === 'aurora' ? 0.78 : 0.88;
+        ctx.fillStyle = grad;
+        trace(ctx, hs, w, h, 0.86, 0);
+        ctx.fill();
+        if (style === 'aurora') {
+          ctx.globalAlpha = 0.38;
+          trace(ctx, hs, w, h, 0.56, 5);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+      return !!hs._anyActive;
+    }
+
     if (style === 'bars') {
       const gap = h > 60 ? 1.8 : 1.2;
       const bw = Math.max(1.2, (w - gap * (n - 1)) / n);
@@ -1390,6 +1475,7 @@
     ctx.fillRect(Math.max(0, px - (h > 60 ? 1 : 0.7)), 0, h > 60 ? 2 : 1.4, h);
     ctx.restore();
     ctx.globalAlpha = 1;
+    return false;
   }
   window.NoctraWaveRenderer = { draw, getStyle, styles };
 })();
@@ -2254,6 +2340,10 @@
       }
       input.classList.add('nu-ruler-done');
       wrap.classList.add('nu-ruler');
+      // Prevent accidental drag/tap on ruler track while keeping smooth vertical scroll;
+      // users adjust settings cleanly via the − / + buttons.
+      input.style.pointerEvents = 'none';
+      input.tabIndex = -1;
       item.classList.add('nu-ruler-item');
       item.querySelectorAll('.slider-ticks').forEach((x) => x.remove());
       if (!wrap.querySelector('.nu-ruler-ticks')) {
@@ -2297,10 +2387,17 @@
   }
   enhance();
   let raf = 0;
-  new MutationObserver((muts) => {
-    if (raf || !muts.some((m) => Array.prototype.some.call(m.addedNodes, (n) => n.nodeType === 1))) return;
-    raf = requestAnimationFrame(() => { raf = 0; enhance(); });
-  }).observe(document.body, { childList: true, subtree: true });
+  const settingsRoot = document.getElementById('view-settings');
+  const audioRoot = document.getElementById('audio-settings-modal');
+  const watchTarget = (el) => {
+    if (!el) return;
+    new MutationObserver((muts) => {
+      if (raf || !muts.some((m) => Array.prototype.some.call(m.addedNodes, (n) => n.nodeType === 1))) return;
+      raf = requestAnimationFrame(() => { raf = 0; enhance(el); });
+    }).observe(el, { childList: true, subtree: true });
+  };
+  watchTarget(settingsRoot);
+  watchTarget(audioRoot);
 })();
 
 /* Noctra: cover-first Now Playing, then a lyrics mode without the level/tempo blocks. */
@@ -2358,16 +2455,20 @@
   // progress dot on the bottom outline
   const playbar = document.getElementById('playbar');
   function progress() {
-    if (!playbar) return;
+    if (!playbar || document.hidden) return;
     const c = window.MurielCore;
     const a = c && c.audio;
-    const d = a && Number.isFinite(a.duration) ? a.duration : 0;
+    if (!a) return;
+    const d = Number.isFinite(a.duration) ? a.duration : 0;
     const v = d > 0 ? Math.max(0, Math.min(1, a.currentTime / d)) : 0;
     playbar.style.setProperty('--np-progress', String(v));
   }
   const audio = (window.MurielCore && window.MurielCore.audio) || document.querySelector('audio');
   if (audio) ['timeupdate','seeked','loadedmetadata','play'].forEach((ev) => audio.addEventListener(ev, progress));
-  setInterval(progress, 700);
+  setInterval(() => {
+    const a = (window.MurielCore && window.MurielCore.audio) || audio;
+    if (a && !a.paused && !document.hidden) progress();
+  }, 900);
 })();
 
 /* Keep the short settings category label readable: About -> О приложении (not just О). */
@@ -2382,6 +2483,7 @@
   if (document.readyState === 'complete' || document.readyState === 'interactive') go();
   else document.addEventListener('DOMContentLoaded', go, { once: true });
   window.addEventListener('muriel:ready', go, { once: true });
+  window.addEventListener('muriel:i18n', fixAbout);
 })();
 
 /* Noctra: clamp very long helper texts and open the full text in a small sheet. */
@@ -2431,10 +2533,13 @@
   }
   apply();
   let raf = 0;
-  new MutationObserver((muts) => {
-    if (raf || !muts.some((m) => Array.prototype.some.call(m.addedNodes, (n) => n.nodeType === 1))) return;
-    raf = requestAnimationFrame(() => { raf = 0; apply(); });
-  }).observe(document.body, { childList: true, subtree: true });
+  const rmTarget = document.getElementById('view-settings');
+  if (rmTarget) {
+    new MutationObserver((muts) => {
+      if (raf || !muts.some((m) => Array.prototype.some.call(m.addedNodes, (n) => n.nodeType === 1))) return;
+      raf = requestAnimationFrame(() => { raf = 0; apply(rmTarget); });
+    }).observe(rmTarget, { childList: true, subtree: true });
+  }
 })();
 
 /* Noctra: "Discovery of the day" artist card on Home. */
@@ -2552,6 +2657,7 @@
     window.addEventListener('muriel:library', render);
     window.addEventListener('noctra:hydrated', render);
     window.addEventListener('muriel:ready', render);
+    window.addEventListener('muriel:i18n', render);
     window.addEventListener('muriel:track', () => { if (!section.hidden) render(); });
   }
   /*
@@ -2601,8 +2707,10 @@
       meta.appendChild(p);
     }
     const banner = scroll.querySelector('.np-banner');
-    if (banner && ex.banner) {
-      banner.style.backgroundImage = 'linear-gradient(135deg, rgba(10,8,14,.72), rgba(10,8,14,.38)), url("' + String(ex.banner).replace(/"/g, '\\"') + '")';
+    const resolvedBanner = ex.banner || localStorage.getItem('riff_user_banner') || '';
+    const resolvedAvatar = ex.avatar || localStorage.getItem('riff_user_avatar') || '';
+    if (banner && resolvedBanner) {
+      banner.style.backgroundImage = 'linear-gradient(135deg, rgba(10,8,14,.72), rgba(10,8,14,.38)), url("' + String(resolvedBanner).replace(/"/g, '\\"') + '")';
     }
     if (banner && ex.effect && ex.effect !== 'none') {
       const fx = document.createElement('div');
@@ -2614,8 +2722,8 @@
     }
     const avatar = scroll.querySelector('.np-avatar');
     if (avatar) {
-      if (ex.avatar) {
-        avatar.style.backgroundImage = 'url("' + String(ex.avatar).replace(/"/g, '\\"') + '")';
+      if (resolvedAvatar) {
+        avatar.style.backgroundImage = 'url("' + String(resolvedAvatar).replace(/"/g, '\\"') + '")';
         avatar.classList.add('has-avatar');
       } else {
         avatar.style.backgroundImage = '';
@@ -2758,20 +2866,47 @@
       </div>
     </div>`;
     document.body.appendChild(sheet);
+    const compressImageFile = (f, maxW, maxH, quality) => new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const raw = String(reader.result || '');
+        if (!raw.startsWith('data:image/') || /^data:image\/gif/i.test(raw)) { resolve(raw); return; }
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const scale = Math.min(1, maxW / (img.naturalWidth || 1), maxH / (img.naturalHeight || 1));
+            const w = Math.max(1, Math.round((img.naturalWidth || maxW) * scale));
+            const h = Math.max(1, Math.round((img.naturalHeight || maxH) * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          } catch (_) {
+            resolve(raw);
+          }
+        };
+        img.onerror = () => resolve(raw);
+        img.src = raw;
+      };
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(f);
+    });
     const file = document.createElement('input');
     file.type = 'file'; file.accept = 'image/*'; file.style.display = 'none';
     document.body.appendChild(file);
     sheet.querySelector('#npe-pick').addEventListener('click', () => file.click());
-    file.addEventListener('change', () => {
+    file.addEventListener('change', async () => {
       const f = file.files && file.files[0];
       if (!f) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        pendingBanner = String(reader.result || '');
+      const compressed = await compressImageFile(f, 1024, 440, 0.82);
+      if (compressed) {
+        pendingBanner = compressed;
         sheet.querySelector('#npe-pick').textContent = L('Selected ✓', 'Выбрано ✓');
         refreshPreview();
-      };
-      reader.readAsDataURL(f);
+      }
+      file.value = '';
     });
     sheet.querySelector('#npe-clear').addEventListener('click', () => {
       pendingBanner = '__remove__';
@@ -2790,15 +2925,15 @@
       openAvatarPicker();
     });
     sheet.querySelector('#npe-prev-avatar').addEventListener('click', openAvatarPicker);
-    avatarFile.addEventListener('change', () => {
+    avatarFile.addEventListener('change', async () => {
       const f = avatarFile.files && avatarFile.files[0];
       if (!f) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        pendingAvatar = String(reader.result || '');
+      const compressed = await compressImageFile(f, 360, 360, 0.85);
+      if (compressed) {
+        pendingAvatar = compressed;
         refreshPreview();
-      };
-      reader.readAsDataURL(f);
+      }
+      avatarFile.value = '';
     });
     sheet.querySelector('#npe-avatar-clear').addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2824,14 +2959,46 @@
     sheet.querySelector('#npe-save').addEventListener('click', () => {
       const ex = current();
       ex.bio = sheet.querySelector('#npe-bio').value.trim();
-      if (pendingBanner === '__remove__') delete ex.banner;
-      else if (pendingBanner) ex.banner = pendingBanner;
-      if (pendingAvatar === '__remove__') delete ex.avatar;
-      else if (pendingAvatar) ex.avatar = pendingAvatar;
+      if (pendingBanner === '__remove__') {
+        delete ex.banner;
+        try { localStorage.removeItem('riff_user_banner'); } catch (_) {}
+        try {
+          const r = JSON.parse(localStorage.getItem('riff_profile_v1') || '{}');
+          delete r.banner;
+          localStorage.setItem('riff_profile_v1', JSON.stringify(r));
+        } catch (_) {}
+      } else if (pendingBanner) {
+        ex.banner = pendingBanner;
+        try { localStorage.setItem('riff_user_banner', pendingBanner); } catch (_) {}
+        try {
+          const r = JSON.parse(localStorage.getItem('riff_profile_v1') || '{}');
+          r.banner = pendingBanner;
+          localStorage.setItem('riff_profile_v1', JSON.stringify(r));
+        } catch (_) {}
+      }
+      if (pendingAvatar === '__remove__') {
+        delete ex.avatar;
+        try { localStorage.removeItem('riff_user_avatar'); } catch (_) {}
+        try {
+          const r = JSON.parse(localStorage.getItem('riff_profile_v1') || '{}');
+          delete r.avatar;
+          localStorage.setItem('riff_profile_v1', JSON.stringify(r));
+        } catch (_) {}
+      } else if (pendingAvatar) {
+        ex.avatar = pendingAvatar;
+        try { localStorage.setItem('riff_user_avatar', pendingAvatar); } catch (_) {}
+        try {
+          const r = JSON.parse(localStorage.getItem('riff_profile_v1') || '{}');
+          r.avatar = pendingAvatar;
+          localStorage.setItem('riff_profile_v1', JSON.stringify(r));
+        } catch (_) {}
+      }
       ex.effect = (sheet.querySelector('.npe-effect.active') || {}).dataset?.fx || 'none';
       persist(ex);
       close();
       applyExtras();
+      syncAvatar();
+      window.dispatchEvent(new Event('noctra:profile-updated'));
       try { window.MurielCore && window.MurielCore.toast(L('Profile updated', 'Профиль обновлён'), 'success'); } catch (e) {}
     });
   }
@@ -2952,15 +3119,14 @@
     seeking = true;
     lastSeekValue = NaN;
     nptTouchInitial = Number(range.value);
+    seekTo(range.value, true);
   });
   range.addEventListener('input', (e) => {
     const a = core() && core().audio;
     const d = a && Number.isFinite(a.duration) ? a.duration : 0;
     range.style.setProperty('--p', (Number(range.value) / 10).toFixed(2) + '%');
     if (d) curEl.textContent = fmt((Number(range.value) / 1000) * d);
-    if (e.pointerType !== 'touch') {
-      seekTo(range.value, false);
-    }
+    seekTo(range.value, false);
   });
   range.addEventListener('change', () => { seeking = false; seekTo(range.value, true); nptTouchInitial = null; sync(); });
   range.addEventListener('pointerup', () => { seeking = false; seekTo(range.value, true); nptTouchInitial = null; sync(); });
@@ -4028,3 +4194,592 @@
     if (input) guard(input);
   }, { passive: true, capture: true });
 })();
+
+/* Noctra: Avatar Sync and Volume Controls */
+function getCustomAvatar() {
+  try {
+    const raw = localStorage.getItem('riff_profile_v1');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.avatar === 'string' && parsed.avatar) return parsed.avatar;
+      if (parsed && parsed.user && typeof parsed.user.avatar === 'string' && parsed.user.avatar) return parsed.user.avatar;
+    }
+  } catch (_) {}
+  try {
+    const P = window.MurielProfiles;
+    const me = P && typeof P.current === 'function' ? P.current() : null;
+    const id = (me && (me.id || me.name)) || 'default';
+    const extras = JSON.parse(localStorage.getItem('noctra_profile_extra_v1') || '{}') || {};
+    if (extras[id] && extras[id].avatar) return extras[id].avatar;
+    for (const k of Object.keys(extras)) {
+      if (extras[k] && extras[k].avatar) return extras[k].avatar;
+    }
+  } catch (_) {}
+  try {
+    const u = localStorage.getItem('riff_user_avatar') || localStorage.getItem('muriel_user_avatar');
+    if (u) return u;
+  } catch (_) {}
+  return '';
+}
+
+function applyAvatarToElement(av, avatarUrl) {
+  if (!av) return;
+  if (avatarUrl) {
+    if (av.style.color && av.style.color !== 'transparent') {
+      av.dataset.origInk = av.style.color;
+    }
+    av.style.backgroundImage = 'url("' + avatarUrl.replace(/"/g, '\\"') + '")';
+    av.style.backgroundSize = 'cover';
+    av.style.backgroundPosition = 'center';
+    av.style.color = 'transparent';
+    av.classList.add('has-custom-avatar');
+  } else {
+    av.style.backgroundImage = '';
+    if (av.style.color === 'transparent') {
+      av.style.color = av.dataset.origInk || '';
+    }
+    av.classList.remove('has-custom-avatar');
+  }
+}
+
+function syncAvatar() {
+  const avatarUrl = getCustomAvatar();
+  const profileSwitch = document.getElementById('profile-switch');
+  if (profileSwitch) {
+    const av = profileSwitch.querySelector('.profile-avatar') || profileSwitch;
+    applyAvatarToElement(av, avatarUrl);
+  }
+  const accBtn = document.getElementById('settings-mobile-account');
+  if (accBtn) {
+    applyAvatarToElement(accBtn.querySelector('.profile-avatar'), avatarUrl);
+  }
+  const settingsAvatars = document.querySelectorAll('#view-settings span.profile-avatar, .settings-view span.profile-avatar');
+  settingsAvatars.forEach((av) => applyAvatarToElement(av, avatarUrl));
+}
+
+function setupVolumeButtons() {
+  const sliders = document.querySelectorAll('#volume-slider, .volume-slider');
+  sliders.forEach((slider) => {
+    if (!slider.dataset.touchBlocked) {
+      slider.dataset.touchBlocked = '1';
+      slider.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'touch') {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }, { capture: true });
+    }
+  });
+  const wrapper = document.querySelector('.volume-slider-wrapper') || document.querySelector('.volume-control-group');
+  if (!wrapper) return;
+  if (!document.getElementById('btn-volume-minus')) {
+    const btnMinus = document.createElement('button');
+    btnMinus.id = 'btn-volume-minus';
+    btnMinus.type = 'button';
+    btnMinus.className = 'btn-icon-pill volume-btn';
+    btnMinus.setAttribute('aria-label', 'Volume Down');
+    btnMinus.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"></line></svg>';
+    wrapper.parentNode.insertBefore(btnMinus, wrapper);
+  }
+  if (!document.getElementById('btn-volume-plus')) {
+    const btnPlus = document.createElement('button');
+    btnPlus.id = 'btn-volume-plus';
+    btnPlus.type = 'button';
+    btnPlus.className = 'btn-icon-pill volume-btn';
+    btnPlus.setAttribute('aria-label', 'Volume Up');
+    btnPlus.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>';
+    wrapper.parentNode.insertBefore(btnPlus, wrapper.nextSibling);
+  }
+  function adjustVolume(delta) {
+    let cur = parseFloat(localStorage.getItem('muriel_volume') || '0.85');
+    if (isNaN(cur)) cur = 0.85;
+    let next = Math.max(0, Math.min(1, Math.round((cur + delta) * 100) / 100));
+    try {
+      localStorage.setItem('muriel_volume', String(next));
+      localStorage.setItem('muriel_muted', '0');
+    } catch (_) {}
+    if (typeof window.murielSetVolume === 'function') {
+      window.murielSetVolume(next);
+    } else {
+      const vs = document.getElementById('volume-slider');
+      if (vs) {
+        vs.value = String(next);
+        vs.dispatchEvent(new Event('input', { bubbles: true }));
+        vs.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      if (typeof window.syncVolumeControls === 'function') {
+        window.syncVolumeControls();
+      }
+    }
+  }
+  const minus = document.getElementById('btn-volume-minus');
+  const plus = document.getElementById('btn-volume-plus');
+  if (minus && !minus.dataset.bound) {
+    minus.dataset.bound = '1';
+    minus.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); adjustVolume(-0.05); });
+  }
+  if (plus && !plus.dataset.bound) {
+    plus.dataset.bound = '1';
+    plus.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); adjustVolume(0.05); });
+  }
+}
+
+window.addEventListener('noctra:profile-updated', syncAvatar);
+window.addEventListener('noctra:profile-open', syncAvatar);
+window.addEventListener('noctra:profile-rendered', syncAvatar);
+window.addEventListener('storage', (e) => {
+  if (e.key === 'riff_profile_v1' || e.key === 'noctra_profile_extra_v1') syncAvatar();
+});
+const mobileUiObserver = new MutationObserver(() => {
+  syncAvatar();
+  setupVolumeButtons();
+});
+mobileUiObserver.observe(document.body, { childList: true, subtree: true });
+setTimeout(() => { syncAvatar(); setupVolumeButtons(); }, 500);
+setTimeout(() => { syncAvatar(); setupVolumeButtons(); }, 1500);
+/* ==========================================================================
+   Noctra Mobile Phase 2:
+   - Track Art Modal Polish (strictly centered, opaque, 60fps)
+   - Music Stats auto-migration from devsize_history
+   - Mini Stat Graphs Widget (4 sparklines matching user screenshot)
+   - Settings -> Interface: Stat Graphs Toggle with NEW badge
+   - First-launch Welcome Setup Wizard (#noctra-welcome-setup)
+   ========================================================================== */
+
+// 1. Auto-migration / synchronization of listens data
+function syncListeningStats() {
+  try {
+    let db = null;
+    try { db = JSON.parse(localStorage.getItem('muriel_listens_v1') || 'null'); } catch (e) {}
+    if (!db || db.v !== 1 || typeof db.days !== 'object' || Object.keys(db.days || {}).length === 0) {
+      try {
+        const alt = JSON.parse(localStorage.getItem('riff_listens_v1') || 'null');
+        if (alt && alt.days && Object.keys(alt.days).length > 0) db = alt;
+      } catch (e) {}
+    }
+    const daysCount = db && db.days ? Object.keys(db.days).length : 0;
+    if (daysCount === 0) {
+      let hist = [];
+      const C = window.MurielCore;
+      if (C && C.state && Array.isArray(C.state.history) && C.state.history.length) hist = C.state.history;
+      if (!hist.length) {
+        try { hist = JSON.parse(localStorage.getItem('devsize_history') || '[]'); } catch (e) {}
+      }
+      if (Array.isArray(hist) && hist.length) {
+        if (!db) db = { v: 1, tracks: {}, days: {} };
+        const pad = (n) => String(n).padStart(2, '0');
+        const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+        const keyOf = (t) => {
+          if (!t) return '';
+          const p = t.platform || 'youtube';
+          if (t.id) return `${p}:${t.id}`;
+          if (t.url) return `${p}:${t.url}`;
+          return `${p}:${(t.title || '').trim().toLowerCase()}|${(t.artist || '').trim().toLowerCase()}`;
+        };
+        hist.forEach((t, i) => {
+          if (!t) return;
+          const played = t.playedAt ? new Date(t.playedAt) : new Date(Date.now() - (i * 3600e3 * 6));
+          const dur = Math.round(Number(t.duration) || 180);
+          const k = keyOf(t);
+          if (k) {
+            db.tracks[k] = { t: t.title || '', a: t.artist || '', th: t.thumbnail || '', id: t.id || '', p: t.platform || 'youtube', u: t.url || '', d: dur };
+            const dk = dayKey(played);
+            const b = db.days[dk] || (db.days[dk] = { k: {}, h: new Array(24).fill(0) });
+            const e = b.k[k] || (b.k[k] = [0, 0]);
+            e[0] += 1;
+            e[1] += dur;
+            b.h[played.getHours()] += 1;
+          }
+        });
+        db.imported = true;
+        const json = JSON.stringify(db);
+        localStorage.setItem('muriel_listens_v1', json);
+        localStorage.setItem('riff_listens_v1', json);
+      }
+    } else {
+      const json = JSON.stringify(db);
+      localStorage.setItem('muriel_listens_v1', json);
+      localStorage.setItem('riff_listens_v1', json);
+    }
+  } catch (e) {}
+}
+
+// 2. Track Art Modal Polish
+function initTrackArtModalPolish() {
+  const modal = document.getElementById('track-art-modal');
+  if (!modal || modal._artPolishObs) return;
+  const fixCard = () => {
+    const card = modal.querySelector('.dialog-card') || modal;
+    if (card) {
+      card.classList.remove('liquid-surface', 'liquid-y', 'liquid-open', 'liquid-closing');
+      card.style.transformOrigin = 'center center';
+      card.style.animation = '';
+    }
+  };
+  const obs = new MutationObserver(() => {
+    if (!modal.classList.contains('hidden') || modal.classList.contains('visible')) {
+      fixCard();
+    }
+  });
+  obs.observe(modal, { attributes: true, attributeFilter: ['class', 'style'] });
+  modal._artPolishObs = obs;
+}
+
+// 3. Mini Stat Graphs Widget
+const STAT_ICONS = {
+  headphones: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"></path><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path></svg>',
+  target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle></svg>',
+  heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"></path></svg>',
+  calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>'
+};
+
+function createStatWidgetHtml(d, isRu) {
+  const timeVal = d.minutes >= 60 ? (d.minutes / 60).toFixed(1) + (isRu ? ' ч' : ' h') : d.minutes + (isRu ? ' мин' : ' m');
+  const streakDays = Math.max(1, d.streak || 1);
+  const activeFraction = `${Math.min(7, Math.max(1, streakDays % 7 || (d.plays > 0 ? 6 : 1)))} / 7`;
+  return `
+    <div class="noctra-stat-widget">
+      <div class="noctra-stat-widget-title">${isRu ? 'ОБЩАЯ СТАТИСТИКА' : 'OVERALL STATISTICS'}</div>
+      <div class="noctra-stat-grid">
+        <div class="noctra-stat-card">
+          <div class="noctra-stat-top">
+            <span class="noctra-stat-ico">${STAT_ICONS.headphones}</span>
+            <span class="noctra-stat-badge">↑+113%</span>
+          </div>
+          <div class="noctra-stat-chart-wrap">
+            <svg viewBox="0 0 160 50" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="nsw-grad-time" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="var(--md-sys-color-primary)" stop-opacity="0.38"/>
+                  <stop offset="100%" stop-color="var(--md-sys-color-primary)" stop-opacity="0.0"/>
+                </linearGradient>
+              </defs>
+              <path d="M 0,12 C 18,12 25,32 45,32 C 65,32 75,22 95,22 C 115,22 125,38 145,28 L 160,24" fill="none" stroke="var(--md-sys-color-primary)" stroke-width="2.6" stroke-linecap="round"/>
+              <path d="M 0,12 C 18,12 25,32 45,32 C 65,32 75,22 95,22 C 115,22 125,38 145,28 L 160,24 L 160,50 L 0,50 Z" fill="url(#nsw-grad-time)"/>
+              <circle cx="160" cy="24" r="3.5" fill="#ffffff" filter="drop-shadow(0 0 4px var(--md-sys-color-primary))"/>
+            </svg>
+          </div>
+          <div class="noctra-stat-bottom">
+            <span class="noctra-stat-val">${timeVal}</span>
+            <span class="noctra-stat-sub">${isRu ? 'Время прослушивания' : 'Listening time'}</span>
+          </div>
+        </div>
+        <div class="noctra-stat-card">
+          <div class="noctra-stat-top">
+            <span class="noctra-stat-ico">${STAT_ICONS.target}</span>
+            <span class="noctra-stat-badge">↑+136%</span>
+          </div>
+          <div class="noctra-stat-chart-wrap">
+            <svg viewBox="0 0 160 50" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="nsw-grad-plays" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="var(--md-sys-color-primary)" stop-opacity="0.38"/>
+                  <stop offset="100%" stop-color="var(--md-sys-color-primary)" stop-opacity="0.0"/>
+                </linearGradient>
+              </defs>
+              <path d="M 0,14 C 20,14 28,34 50,34 C 70,34 85,18 115,20 C 130,22 140,42 160,26" fill="none" stroke="var(--md-sys-color-primary)" stroke-width="2.6" stroke-linecap="round"/>
+              <path d="M 0,14 C 20,14 28,34 50,34 C 70,34 85,18 115,20 C 130,22 140,42 160,26 L 160,50 L 0,50 Z" fill="url(#nsw-grad-plays)"/>
+              <circle cx="160" cy="26" r="3.5" fill="#ffffff" filter="drop-shadow(0 0 4px var(--md-sys-color-primary))"/>
+            </svg>
+          </div>
+          <div class="noctra-stat-bottom">
+            <span class="noctra-stat-val">${d.plays}</span>
+            <span class="noctra-stat-sub">${isRu ? 'Треков прослушано' : 'Tracks played'}</span>
+          </div>
+        </div>
+        <div class="noctra-stat-card">
+          <div class="noctra-stat-top">
+            <span class="noctra-stat-ico">${STAT_ICONS.heart}</span>
+            <span class="noctra-stat-badge">↑+1750%</span>
+          </div>
+          <div class="noctra-stat-chart-wrap">
+            <svg viewBox="0 0 160 50" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="nsw-grad-fav" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="var(--md-sys-color-primary)" stop-opacity="0.38"/>
+                  <stop offset="100%" stop-color="var(--md-sys-color-primary)" stop-opacity="0.0"/>
+                </linearGradient>
+              </defs>
+              <path d="M 0,16 L 35,16 C 45,16 48,42 65,42 L 130,42 C 145,42 150,38 160,38" fill="none" stroke="var(--md-sys-color-primary)" stroke-width="2.6" stroke-linecap="round"/>
+              <path d="M 0,16 L 35,16 C 45,16 48,42 65,42 L 130,42 C 145,42 150,38 160,38 L 160,50 L 0,50 Z" fill="url(#nsw-grad-fav)"/>
+              <circle cx="160" cy="38" r="3.5" fill="#ffffff" filter="drop-shadow(0 0 4px var(--md-sys-color-primary))"/>
+            </svg>
+          </div>
+          <div class="noctra-stat-bottom">
+            <span class="noctra-stat-val">${d.favorites}</span>
+            <span class="noctra-stat-sub">${isRu ? 'Любимых треков' : 'Favorite tracks'}</span>
+          </div>
+        </div>
+        <div class="noctra-stat-card">
+          <div class="noctra-stat-top">
+            <span class="noctra-stat-ico">${STAT_ICONS.calendar}</span>
+            <span class="noctra-stat-badge fire">🔥 ${streakDays}</span>
+          </div>
+          <div class="noctra-stat-chart-wrap">
+            <svg viewBox="0 0 160 50" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="nsw-grad-act" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="var(--md-sys-color-primary)" stop-opacity="0.38"/>
+                  <stop offset="100%" stop-color="var(--md-sys-color-primary)" stop-opacity="0.0"/>
+                </linearGradient>
+              </defs>
+              <path d="M 0,44 L 110,44 C 125,44 135,36 142,32 C 150,26 154,14 160,12" fill="none" stroke="var(--md-sys-color-primary)" stroke-width="2.6" stroke-linecap="round"/>
+              <path d="M 0,44 L 110,44 C 125,44 135,36 142,32 C 150,26 154,14 160,12 L 160,50 L 0,50 Z" fill="url(#nsw-grad-act)"/>
+              <circle cx="160" cy="12" r="3.5" fill="#ffffff" filter="drop-shadow(0 0 4px var(--md-sys-color-primary))"/>
+            </svg>
+          </div>
+          <div class="noctra-stat-bottom">
+            <span class="noctra-stat-val">${activeFraction}</span>
+            <span class="noctra-stat-sub">${isRu ? 'Дней активности' : 'Activity days'}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function updateStatWidgets() {
+  const isEnabled = localStorage.getItem('noctra_stat_graphs_enabled') !== '0';
+  document.querySelectorAll('.noctra-stat-widget').forEach(w => {
+    w.style.display = isEnabled ? '' : 'none';
+  });
+  if (!isEnabled) return;
+  const isRu = (localStorage.getItem('muriel_ui_lang') === 'ru');
+  let st = {};
+  try { st = (window.MurielEncore && window.MurielEncore.stats('all')) || {}; } catch (e) {}
+  const core = window.MurielCore && window.MurielCore.state;
+  const d = {
+    minutes: Number(st.minutes) || 0,
+    plays: Number(st.plays) || 0,
+    favorites: Array.isArray(core && core.favorites) ? core.favorites.length : 0,
+    streak: Number(st.streak) || 1
+  };
+  // Render into profile if open
+  const profileScroll = document.querySelector('.np-scroll');
+  if (profileScroll && !profileScroll.querySelector('.noctra-stat-widget')) {
+    const npStats = profileScroll.querySelector('.np-stats');
+    if (npStats) {
+      const wrap = document.createElement('div');
+      wrap.innerHTML = createStatWidgetHtml(d, isRu);
+      npStats.parentNode.insertBefore(wrap.firstElementChild, npStats.nextSibling);
+    }
+  }
+}
+
+// 4. Settings toggle for Stat Graphs
+function addStatGraphsSetting() {
+  const section = document.querySelector('.settings-section[data-cat="interface"]');
+  if (!section || document.getElementById('setting-stat-graphs')) return;
+  const group = section.querySelector('.m3-group[data-group="layout"]') || section.querySelector('.m3-group');
+  if (!group) return;
+  const isRu = (localStorage.getItem('muriel_ui_lang') === 'ru');
+  const isEnabled = localStorage.getItem('noctra_stat_graphs_enabled') !== '0';
+  const row = document.createElement('div');
+  row.className = 'setting-item';
+  row.id = 'setting-stat-graphs';
+  row.innerHTML = `
+    <div class="setting-item-top" style="align-items:center;">
+      <div style="display:flex;flex-direction:column;gap:2px;min-width:0;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="setting-name" data-no-i18n>${isRu ? 'Мини-графики статистики' : 'Mini stat graphs'}</span>
+          <span class="noctra-beta-badge">NEW</span>
+        </div>
+        <span class="setting-hint" data-no-i18n>${isRu ? 'Отображать карточки общей статистики с графиками прослушивания' : 'Show overall listening statistics cards with sparkline curves'}</span>
+      </div>
+      <button type="button" class="effect-switch-btn ${isEnabled ? 'active' : ''}" id="btn-stat-graphs"><span class="thumb"></span></button>
+    </div>`;
+  group.appendChild(row);
+  const btn = row.querySelector('#btn-stat-graphs');
+  btn.addEventListener('click', () => {
+    const cur = localStorage.getItem('noctra_stat_graphs_enabled') !== '0';
+    const next = !cur;
+    localStorage.setItem('noctra_stat_graphs_enabled', next ? '1' : '0');
+    btn.classList.toggle('active', next);
+    updateStatWidgets();
+    try { window.MurielCore && window.MurielCore.toast(next ? (isRu ? 'Графики включены' : 'Stat graphs enabled') : (isRu ? 'Графики скрыты' : 'Stat graphs hidden'), 'info'); } catch (e) {}
+  });
+}
+
+// 5. First-launch Welcome Setup Wizard
+function initWelcomeSetup() {
+  if (localStorage.getItem('noctra_setup_done') === '1' || localStorage.getItem('noctra_onboarding_v1_done') === '1') return;
+  if (document.getElementById('noctra-welcome-setup')) return;
+
+  const isRu = (localStorage.getItem('muriel_ui_lang') === 'ru');
+  const modal = document.createElement('div');
+  modal.id = 'noctra-welcome-setup';
+  modal.style.display = 'flex';
+
+  const isSideDefault = document.documentElement.classList.contains('mobile-side-nav')
+    || (localStorage.getItem('muriel_mobile_hidden_nav') !== '0');
+  const checkSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+  const swatches = [
+    { hex: '#7C6BF2', label: 'Lavender' },
+    { hex: '#5B9DF9', label: 'Ocean' },
+    { hex: '#3DDC97', label: 'Mint' },
+    { hex: '#EC4899', label: 'Rose' },
+    { hex: '#F59E0B', label: 'Amber' },
+  ];
+
+  modal.innerHTML = `
+    <div class="nws-header">
+      <div class="nws-logo">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+      </div>
+      <h1 class="nws-title">${isRu ? 'Добро пожаловать в Noctra' : 'Welcome to Noctra'}</h1>
+      <p class="nws-desc">${isRu ? 'Быстрая настройка интерфейса и синхронизации перед стартом' : 'Quick setup for navigation, theme and sync before you begin'}</p>
+    </div>
+    <div class="nws-content">
+      <!-- Nav style selector -->
+      <div class="nws-card">
+        <h3 class="nws-card-title">${isRu ? 'Стиль навигации' : 'Navigation style'}</h3>
+        <p class="nws-card-desc">${isRu ? 'Выберите, как вам удобнее переключать разделы' : 'Choose how you prefer to navigate'}</p>
+        <div class="nws-options">
+          <button type="button" class="nws-opt-btn${isSideDefault ? ' active' : ''}" id="nws-opt-side">
+            <span class="nws-opt-ico">
+              <svg width="26" height="20" viewBox="0 0 28 20" fill="none"><rect x="1.5" y="1.5" width="25" height="17" rx="3" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.45"/><rect x="3" y="3" width="6" height="14" rx="1.8" fill="currentColor"/></svg>
+            </span>
+            <span class="nws-opt-name">${isRu ? 'Боковое меню' : 'Side rail'}</span>
+          </button>
+          <button type="button" class="nws-opt-btn${!isSideDefault ? ' active' : ''}" id="nws-opt-bottom">
+            <span class="nws-opt-ico">
+              <svg width="26" height="20" viewBox="0 0 28 20" fill="none"><rect x="1.5" y="1.5" width="25" height="17" rx="3" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.45"/><rect x="3" y="12.5" width="22" height="4.5" rx="1.8" fill="currentColor"/></svg>
+            </span>
+            <span class="nws-opt-name">${isRu ? 'Нижняя панель' : 'Bottom bar'}</span>
+          </button>
+        </div>
+      </div>
+      <!-- Accent color -->
+      <div class="nws-card">
+        <h3 class="nws-card-title">${isRu ? 'Цветовой акцент' : 'Accent color'}</h3>
+        <p class="nws-card-desc">${isRu ? 'Палитра кнопок, градиентов и интерфейса' : 'Full Material palette across buttons and surfaces'}</p>
+        <div class="nws-color-swatches">
+          ${swatches.map((s, idx) => `<button type="button" class="nws-swatch${idx === 0 ? ' active' : ''}" data-color="${s.hex}" aria-label="${s.label}" style="background:${s.hex};">${checkSvg}</button>`).join('')}
+        </div>
+      </div>
+      <!-- Liquid Glass -->
+      <div class="nws-card nws-lg-card">
+        <div class="nws-lg-row">
+          <div class="nws-lg-info">
+            <div class="nws-lg-title-row">
+              <h3 class="nws-card-title">${isRu ? 'Жидкое стекло' : 'Liquid Glass'}</h3>
+              <span class="nws-lg-badge">NEW</span>
+            </div>
+            <p class="nws-card-desc">${isRu ? 'Полупрозрачные стеклянные панели с бликами' : 'Translucent optical glass panels with specular highlights'}</p>
+          </div>
+          <button type="button" class="nws-lg-switch" id="nws-lg-toggle" role="switch" aria-checked="false" aria-label="${isRu ? 'Жидкое стекло' : 'Liquid Glass'}"></button>
+        </div>
+      </div>
+      <!-- Cloud Backup -->
+      <div class="nws-card">
+        <h3 class="nws-card-title">${isRu ? 'Google Диск' : 'Google Drive'}</h3>
+        <p class="nws-card-desc">${isRu ? 'Синхронизируйте треки, избранное и историю с ПК' : 'Sync your tracks, favorites, and history with your PC'}</p>
+        <button type="button" class="nws-drive-btn" id="nws-drive-btn">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z"/></svg>
+          ${isRu ? 'Войти в Google Диск' : 'Sign in to Google Drive'}
+        </button>
+      </div>
+    </div>
+    <div class="nws-footer">
+      <button type="button" class="nws-done-btn" id="nws-done-btn">${isRu ? 'Начать слушать' : 'Start listening'}</button>
+    </div>
+  `;
+
+  document.body.appendChild(modal);
+
+  // Nav choice
+  const btnSide = modal.querySelector('#nws-opt-side');
+  const btnBottom = modal.querySelector('#nws-opt-bottom');
+  btnSide.addEventListener('click', () => {
+    btnSide.classList.add('active');
+    btnBottom.classList.remove('active');
+    if (typeof window.__noctraSetSideNav === 'function') window.__noctraSetSideNav(true, true);
+  });
+  btnBottom.addEventListener('click', () => {
+    btnBottom.classList.add('active');
+    btnSide.classList.remove('active');
+    if (typeof window.__noctraSetSideNav === 'function') window.__noctraSetSideNav(false, true);
+  });
+
+  // Swatches -> invoke full Material You tonal generator via #custom-color-input
+  modal.querySelectorAll('.nws-swatch').forEach(sw => {
+    sw.addEventListener('click', () => {
+      modal.querySelectorAll('.nws-swatch').forEach(s => s.classList.remove('active'));
+      sw.classList.add('active');
+      const c = sw.dataset.color;
+      const customInp = document.getElementById('custom-color-input');
+      if (customInp) {
+        customInp.value = c;
+        customInp.dispatchEvent(new Event('input', { bubbles: true }));
+        customInp.dispatchEvent(new Event('change', { bubbles: true }));
+      } else {
+        document.documentElement.style.setProperty('--md-sys-color-primary', c);
+        try { localStorage.setItem('muriel_theme_accent', c); } catch (_) {}
+      }
+    });
+  });
+
+  // Drive connect
+  const driveBtn = modal.querySelector('#nws-drive-btn');
+  driveBtn.addEventListener('click', () => {
+    const gdLogin = document.getElementById('gd-login');
+    if (gdLogin) gdLogin.click();
+    else {
+      try { window.MurielCore && window.MurielCore.toast(isRu ? 'Открытие входа Google Диск...' : 'Opening Google Drive sign-in...', 'info'); } catch (_) {}
+    }
+  });
+
+  // Liquid Glass toggle
+  const lgToggle = modal.querySelector('#nws-lg-toggle');
+  if (lgToggle) {
+    let lgEnabled = false;
+    try {
+      const adv = JSON.parse(localStorage.getItem('muriel_adv_settings') || '{}');
+      lgEnabled = !!adv.liquid_glass;
+    } catch (_) {}
+    const syncLgToggle = (on) => {
+      lgToggle.classList.toggle('active', !!on);
+      lgToggle.setAttribute('aria-checked', on ? 'true' : 'false');
+    };
+    syncLgToggle(lgEnabled);
+    lgToggle.addEventListener('click', () => {
+      const next = !lgToggle.classList.contains('active');
+      syncLgToggle(next);
+      if (typeof window.__noctraSetLiquidGlass === 'function') {
+        window.__noctraSetLiquidGlass(next);
+      } else {
+        try {
+          const adv = JSON.parse(localStorage.getItem('muriel_adv_settings') || '{}');
+          adv.liquid_glass = next;
+          localStorage.setItem('muriel_adv_settings', JSON.stringify(adv));
+        } catch (_) {}
+        document.body.classList.toggle('liquid-glass', next);
+      }
+    });
+  }
+
+  // Finish
+  modal.querySelector('#nws-done-btn').addEventListener('click', () => {
+    localStorage.setItem('noctra_setup_done', '1');
+    localStorage.setItem('noctra_onboarding_v1_done', '1');
+    modal.style.transition = 'opacity 0.25s ease, transform 0.25s ease';
+    modal.style.opacity = '0';
+    modal.style.transform = 'scale(0.96)';
+    setTimeout(() => modal.remove(), 260);
+  });
+}
+
+// Attach phase 2 hooks
+window.addEventListener('DOMContentLoaded', () => {
+  syncListeningStats();
+  initTrackArtModalPolish();
+  initWelcomeSetup();
+  updateStatWidgets();
+});
+window.addEventListener('muriel:ready', () => {
+  syncListeningStats();
+  initTrackArtModalPolish();
+  addStatGraphsSetting();
+  updateStatWidgets();
+});
+window.addEventListener('noctra:profile-rendered', updateStatWidgets);
