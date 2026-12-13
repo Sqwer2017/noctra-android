@@ -741,10 +741,10 @@
       <div class="setting-item-top" style="align-items:center;">
         <div style="display:flex;flex-direction:column;gap:2px;min-width:0;">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span class="setting-name" data-no-i18n>${localStorage.getItem('muriel_ui_lang')==='ru'?'Боковое меню':'Side menu'}</span>
+            <span class="setting-name" data-i18n>Side menu</span>
             <span class="noctra-beta-badge">NEW</span>
           </div>
-          <span class="setting-hint" data-no-i18n>${localStorage.getItem('muriel_ui_lang')==='ru'?'Боковая панель вместо нижней строки' :'Use a side rail that slides in from the left edge instead of the bottom bar'}</span>
+          <span class="setting-hint" data-i18n>Use a side rail that slides in from the left edge instead of the bottom bar</span>
         </div>
         <button type="button" class="effect-switch-btn" id="btn-mobile-hidden-nav"><span class="thumb"></span></button>
       </div>`;
@@ -1692,8 +1692,11 @@
     const item = document.createElement('div');
     item.className = 'setting-item';
     item.id = 'setting-live-bg';
-    item.innerHTML = `<div class="setting-item-top" style="align-items:center;"><div style="display:flex;flex-direction:column;gap:2px;"><div style="display:flex;align-items:center;gap:8px;"><span class="setting-name" data-no-i18n>${localStorage.getItem('muriel_ui_lang')==='ru'?'Живой фон':'Live background'}</span><span class="noctra-beta-badge">NEW</span></div><span class="setting-hint" data-no-i18n>${localStorage.getItem('muriel_ui_lang')==='ru'?'Мягкое свечение, следующее за цветом обложки':'Slow ambient light that follows the current cover colour'}</span></div><button type="button" class="effect-switch-btn" id="btn-live-bg"><span class="thumb"></span></button></div>`;
+    item.innerHTML = `<div class="setting-item-top" style="align-items:center;"><div style="display:flex;flex-direction:column;gap:2px;"><div style="display:flex;align-items:center;gap:8px;"><span class="setting-name" data-i18n>Live background</span><span class="noctra-beta-badge">NEW</span></div><span class="setting-hint" data-i18n>Slow ambient light that follows the current cover colour</span></div><button type="button" class="effect-switch-btn" id="btn-live-bg"><span class="thumb"></span></button></div>`;
     group.insertBefore(item, group.querySelector('.setting-item') || null);
+    if (window.MurielI18n && typeof window.MurielI18n.refresh === 'function') {
+      try { window.MurielI18n.refresh(); } catch (_) {}
+    }
     const btn = item.querySelector('#btn-live-bg');
     const on = buildLive();
     btn.classList.toggle('active', on);
@@ -2354,10 +2357,17 @@
       }
       input.classList.add('nu-ruler-done');
       wrap.classList.add('nu-ruler');
-      // Prevent accidental drag/tap on ruler track while keeping smooth vertical scroll;
-      // users adjust settings cleanly via the − / + buttons.
-      input.style.pointerEvents = 'none';
-      input.tabIndex = -1;
+      // Allow direct finger dragging on Theme Saturation ("Насыщенность") and Brightness ("Яркость") sliders!
+      const allowDirectDrag = input.id === 'slider-theme-intensity' || input.id === 'slider-theme-brightness';
+      if (allowDirectDrag) {
+        input.style.pointerEvents = 'auto';
+        input.style.position = 'relative';
+        input.style.zIndex = '4';
+        wrap.classList.add('nu-draggable-slider');
+      } else {
+        input.style.pointerEvents = 'none';
+        input.tabIndex = -1;
+      }
       item.classList.add('nu-ruler-item');
       item.querySelectorAll('.slider-ticks').forEach((x) => x.remove());
       if (!wrap.querySelector('.nu-ruler-ticks')) {
@@ -2369,12 +2379,15 @@
         wrap.appendChild(pointer);
         wrap.appendChild(ticks);
       }
-      let stepper = item.querySelector('.nu-stepper');
+      // Attach an individual stepper right after THIS slider's .sl wrapper (so multi-slider cards like Liquid Glass each get their own − / + buttons!)
+      let stepper = (wrap.nextElementSibling && wrap.nextElementSibling.classList && wrap.nextElementSibling.classList.contains('nu-stepper'))
+        ? wrap.nextElementSibling
+        : null;
       if (!stepper) {
         stepper = document.createElement('div');
         stepper.className = 'nu-stepper';
         stepper.innerHTML = '<button type="button" data-dir="-1" aria-label="Decrease">−</button><span></span><button type="button" data-dir="1" aria-label="Increase">+</button>';
-        item.appendChild(stepper);
+        wrap.insertAdjacentElement('afterend', stepper);
         const step = parseFloat(input.step) || 1;
         stepper.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => setValue(input, (parseFloat(input.value) || 0) + Number(b.dataset.dir) * step)));
       }
@@ -2535,8 +2548,10 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'nu-readmore';
-      btn.setAttribute('data-no-i18n', '');
-      btn.textContent = ru() ? 'Читать далее' : 'Read more';
+      btn.setAttribute('data-i18n', '');
+      btn.textContent = (window.MurielI18n && typeof window.MurielI18n.T === 'function')
+        ? window.MurielI18n.T('Read more')
+        : (ru() ? 'Подробнее' : 'Read more');
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const heading = el.closest('.setting-item')?.querySelector('.setting-name')?.textContent || (ru() ? 'Подробнее' : 'Details');

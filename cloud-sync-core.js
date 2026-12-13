@@ -102,7 +102,9 @@
     devsize_favorites: 'favorites',
     devsize_playlists: 'playlists',
     riff_saved_albums: 'albums',
-    riff_favorite_artists: 'artists'
+    muriel_saved_albums: 'albums',
+    riff_favorite_artists: 'artists',
+    muriel_followed_artists: 'artists'
   };
 
   function isIgnoredSyncKey(key) {
@@ -240,8 +242,35 @@
     return title || artist ? `${title}|${artist}` : '';
   }
 
+  function normalizeArtistEntry(item) {
+    if (!item) return null;
+    if (typeof item === 'string') {
+      const n = item.trim();
+      return n ? { name: n } : null;
+    }
+    if (typeof item === 'object') {
+      const n = String(item.name || item.title || '').trim();
+      if (!n) return null;
+      return Object.assign({}, item, { name: n });
+    }
+    return null;
+  }
+
   function itemIdOf(key, item) {
     if (key === 'devsize_favorites') return trackKeyOf(item);
+    if (key === 'riff_favorite_artists' || key === 'muriel_followed_artists') {
+      const norm = normalizeArtistEntry(item);
+      if (!norm) return '';
+      return norm.name.toLowerCase();
+    }
+    if (key === 'riff_saved_albums' || key === 'muriel_saved_albums') {
+      if (!item || typeof item !== 'object') return String(item || '').trim().toLowerCase();
+      const title = String(item.title || item.name || '').trim().toLowerCase();
+      const artist = String(item.artist || '').trim().toLowerCase();
+      if (title) return `${artist}|${title}`;
+      if (item.id != null && String(item.id).trim()) return String(item.id).trim();
+      return '';
+    }
     if (!item || typeof item !== 'object') return String(item || '');
     if (item.id != null && String(item.id).trim()) return String(item.id).trim();
     if (item.browseId != null && String(item.browseId).trim()) return String(item.browseId).trim();
@@ -482,6 +511,44 @@
       }
       lightDump[k] = v;
     }
+
+    // Mirror unified Saved Albums & Followed/Favorite Artists across PC (riff_*) and Android (muriel_*) keys
+    const combinePair = (k1, k2, normFn) => {
+      const a1 = safeParse(lightDump[k1], []);
+      const a2 = safeParse(lightDump[k2], []);
+      const combined = [];
+      const byId = new Map();
+      const ingest = (rawItem) => {
+        const it = normFn ? normFn(rawItem) : rawItem;
+        if (!it) return;
+        const id = itemIdOf(k1, it);
+        if (!id) return;
+        const prevIdx = byId.get(id);
+        if (prevIdx === undefined) {
+          byId.set(id, combined.length);
+          combined.push(it);
+        } else {
+          const prev = combined[prevIdx];
+          if (typeof prev === 'object' && typeof it === 'object') {
+            combined[prevIdx] = Object.assign({}, it, prev, {
+              avatar: prev.avatar || it.avatar || '',
+              cover: prev.cover || it.cover || '',
+              id: prev.id || it.id || '',
+              fans: Math.max(Number(prev.fans) || 0, Number(it.fans) || 0)
+            });
+          }
+        }
+      };
+      if (Array.isArray(a1)) a1.forEach(ingest);
+      if (Array.isArray(a2)) a2.forEach(ingest);
+      if (combined.length || lightDump[k1] !== undefined || lightDump[k2] !== undefined) {
+        const s = JSON.stringify(combined);
+        lightDump[k1] = s;
+        lightDump[k2] = s;
+      }
+    };
+    combinePair('riff_saved_albums', 'muriel_saved_albums', null);
+    combinePair('riff_favorite_artists', 'muriel_followed_artists', normalizeArtistEntry);
 
     const mediaHash = computeMediaHash(mediaStorage, extraMedia);
     const shouldEmitMedia = Boolean(mediaHash) && (forceIncludeMedia || mediaHash !== meta.lastUploadedMediaHash);
@@ -1006,21 +1073,45 @@
       cloudNeedsPush = true;
     }
 
-    // 7. Albums & Artists
-    for (const [k, bucket] of [['riff_saved_albums', 'albums'], ['riff_favorite_artists', 'artists']]) {
-      if (cloudStore[k] !== undefined) {
-        const la = safeParse(currentLocal[k], []);
-        const ca = safeParse(cloudStore[k], []);
-        if (Array.isArray(ca)) {
-          const merged = mergeListWithTombstones(la, ca, (it) => itemIdOf(k, it), mergedTombstones[bucket], meta.lastSyncAt);
-          const s = JSON.stringify(merged);
-          if (s !== currentLocal[k]) updatesToWrite[k] = s;
-          if (s !== normalizeVal(cloudStore[k])) cloudNeedsPush = true;
+    // 7. Albums & Artists (unified bidirectionally across PC riff_* and Android muriel_* keys!)
+    const mergeKeyPair = (pcKey, mobKey, bucket, normFn) => {
+      const readList = (src, k) => {
+        const parsed = safeParse(src[k], []);
+        return Array.isArray(parsed) ? (normFn ? parsed.map(normFn).filter(Boolean) : parsed) : [];
+      };
+      const hasLocal = currentLocal[pcKey] !== undefined || currentLocal[mobKey] !== undefined;
+      const hasCloud = cloudStore[pcKey] !== undefined || cloudStore[mobKey] !== undefined;
+      if (hasCloud) {
+        const localCombined = [...readList(currentLocal, pcKey), ...readList(currentLocal, mobKey)];
+        const cloudCombined = [...readList(cloudStore, pcKey), ...readList(cloudStore, mobKey)];
+        const mergedRaw = mergeListWithTombstones(localCombined, cloudCombined, (it) => itemIdOf(pcKey, it), mergedTombstones[bucket], meta.lastSyncAt);
+        // Enrich duplicate metadata (e.g. avatar/id/cover/fans from richer side)
+        const byId = new Map();
+        for (const it of [...localCombined, ...cloudCombined]) {
+          const id = itemIdOf(pcKey, it);
+          if (!id || typeof it !== 'object') continue;
+          const prev = byId.get(id);
+          byId.set(id, prev ? Object.assign({}, it, prev, {
+            avatar: prev.avatar || it.avatar || '',
+            cover: prev.cover || it.cover || '',
+            id: prev.id || it.id || '',
+            fans: Math.max(Number(prev.fans) || 0, Number(it.fans) || 0)
+          }) : it);
         }
-      } else if (currentLocal[k]) {
+        const merged = mergedRaw.map((it) => {
+          const id = itemIdOf(pcKey, it);
+          return (id && byId.has(id)) ? Object.assign({}, byId.get(id), (typeof it === 'object' ? it : {})) : it;
+        });
+        const s = JSON.stringify(merged);
+        if (s !== currentLocal[pcKey]) updatesToWrite[pcKey] = s;
+        if (s !== currentLocal[mobKey]) updatesToWrite[mobKey] = s;
+        if (s !== normalizeVal(cloudStore[pcKey]) || s !== normalizeVal(cloudStore[mobKey])) cloudNeedsPush = true;
+      } else if (hasLocal) {
         cloudNeedsPush = true;
       }
-    }
+    };
+    mergeKeyPair('riff_saved_albums', 'muriel_saved_albums', 'albums', null);
+    mergeKeyPair('riff_favorite_artists', 'muriel_followed_artists', 'artists', normalizeArtistEntry);
 
     // 8. Remaining scalar / settings / profile text keys
     const SPECIAL_HANDLED = new Set([
@@ -1028,7 +1119,8 @@
       'noctra_encore_v1', 'muriel_encore_v1',
       'riff_profile_v1', 'muriel_profile_v1', 'devsize_pc_profile_v1',
       'muriel_listens_v1', 'riff_listens_v1', 'noctra_listens_v1',
-      'riff_saved_albums', 'riff_favorite_artists',
+      'riff_saved_albums', 'muriel_saved_albums',
+      'riff_favorite_artists', 'muriel_followed_artists',
       'noctra_profile_extra_v1'
     ]);
 

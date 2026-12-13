@@ -768,13 +768,62 @@
 
 /* Mobile Android safe-area & Level 8 Profile Cosmetics */
 @media (max-width: 760px) {
-  .nl8-overlay {
-    padding-top: env(safe-area-inset-top, 0px);
-    padding-bottom: env(safe-area-inset-bottom, 0px);
+  #noctra-level8-overlay.open {
+    justify-content: flex-start;
+  }
+  .nl8-hud {
+    padding: max(40px, calc(env(safe-area-inset-top, 28px) + 12px)) 12px 8px !important;
+    gap: 6px !important;
+    flex-wrap: nowrap !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    flex-shrink: 0;
+  }
+  .nl8-brand-pill {
+    display: none !important;
+  }
+  .nl8-hud-actions {
+    width: 100%;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 6px !important;
+    padding-bottom: 2px;
+  }
+  .nl8-hud-actions::-webkit-scrollbar { display: none; }
+  .nl8-hud-btn {
+    height: 30px !important;
+    padding: 0 10px !important;
+    font-size: 10.5px !important;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  #nl8-btn-sim {
+    display: none !important;
+  }
+  #nl8-btn-close {
+    margin-left: auto;
+  }
+  #nl8-stage {
+    justify-content: flex-start !important;
+    padding: 10px 14px max(28px, calc(env(safe-area-inset-bottom, 16px) + 16px)) !important;
+    gap: 10px !important;
+  }
+  .nl8-badge-perspective {
+    margin-top: 4px;
+    flex-shrink: 0;
+  }
+  #nl8-badge-wrap {
+    width: 184px !important;
+    height: 184px !important;
+  }
+  .nl8-title-main {
+    font-size: 24px !important;
+    line-height: 1.12 !important;
   }
   .nl8-card {
-    max-width: calc(100vw - 24px);
-    padding: 20px 16px;
+    max-width: 100% !important;
+    padding: 16px 14px !important;
   }
   .nl8-actions {
     flex-wrap: wrap;

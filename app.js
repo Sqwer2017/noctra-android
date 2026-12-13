@@ -7564,13 +7564,42 @@ document.addEventListener('DOMContentLoaded', async () => {
     const badgeEl = document.getElementById('album-release-badge');
     const resolveReleaseBadge = (rt, tc, isM) => {
       const ru = localStorage.getItem('muriel_ui_lang') === 'ru';
-      if (isM) return ru ? 'ПЛЕЙЛИСТ' : 'MIX';
+      if (isM) return ru ? 'Плейлист' : 'Mix';
       const t = String(rt || '').toLowerCase();
-      if (t === 'single' || tc === 1) return ru ? 'СИНГЛ' : 'SINGLE';
+      if (t === 'single' || tc === 1) return ru ? 'Сингл' : 'Single';
       if (t === 'ep' || (tc >= 2 && tc <= 6)) return 'EP';
-      return ru ? 'АЛЬБОМ' : 'ALBUM';
+      return ru ? 'Альбом' : 'Album';
     };
     if (badgeEl) badgeEl.textContent = resolveReleaseBadge(album.recordType || album.type, album.trackCount, isMix);
+
+    const playLabelEl = document.querySelector('#btn-play-album .album-play-label');
+    if (playLabelEl) playLabelEl.textContent = localStorage.getItem('muriel_ui_lang') === 'ru' ? 'Слушать' : 'Play';
+
+    const verifiedEl = document.getElementById('album-detail-verified');
+    const followBtnEl = document.getElementById('btn-album-follow-artist');
+    const syncAlbumFollowBtn = (aName, aAvatar) => {
+      if (!followBtnEl) return;
+      const ru = localStorage.getItem('muriel_ui_lang') === 'ru';
+      if (isMix || !aName) {
+        followBtnEl.classList.add('hidden');
+        if (verifiedEl) verifiedEl.classList.add('hidden');
+        return;
+      }
+      if (verifiedEl) verifiedEl.classList.remove('hidden');
+      const obj = { name: aName, avatar: aAvatar || '' };
+      const followed = Lib.isArtistFollowed(getFollowedArtists(), obj);
+      followBtnEl.classList.remove('hidden');
+      followBtnEl.classList.toggle('is-following', followed);
+      followBtnEl.textContent = followed ? (ru ? '✓ Вы подписаны' : '✓ Following') : (ru ? '+ Подписаться' : '+ Follow');
+      followBtnEl.onclick = (e) => {
+        e.stopPropagation();
+        const r = Lib.toggleFollowArtist(getFollowedArtists(), obj);
+        setFollowedArtists(r.list);
+        syncAlbumFollowBtn(aName, aAvatar);
+        showToast(r.followed ? (ru ? `Вы подписались на ${aName}` : `Following ${aName}`) : (ru ? `Отписка от ${aName}` : `Unfollowed ${aName}`), 'info');
+      };
+    };
+    syncAlbumFollowBtn(album.artist || '', album.artistAvatar || '');
 
     const relDateEl = document.getElementById('album-detail-release-date');
     const genresEl = document.getElementById('album-detail-genres');
@@ -7581,27 +7610,29 @@ document.addEventListener('DOMContentLoaded', async () => {
         const d = new Date(String(iso).slice(0, 10) + 'T00:00:00');
         if (isNaN(d.getTime())) return String(iso);
         const lang = localStorage.getItem('muriel_ui_lang') === 'ru' ? 'ru-RU' : 'en-US';
-        return d.toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric' });
+        return d.toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric' }).replace(/\s*г\.?$/i, '');
       } catch (_) { return String(iso); }
     };
     const updateAlbumRichMeta = (albObj, trList) => {
       const ru = localStorage.getItem('muriel_ui_lang') === 'ru';
-      if (badgeEl) badgeEl.textContent = resolveReleaseBadge(albObj.recordType || albObj.type, trList.length || albObj.trackCount, isMix);
+      const relLabel = resolveReleaseBadge(albObj.recordType || albObj.type, trList.length || albObj.trackCount, isMix);
+      if (badgeEl) badgeEl.textContent = relLabel;
       if (albumArtistRow && albObj.artistAvatar) {
         albumArtistRow.src = albObj.artistAvatar;
         albumArtistRow.classList.remove('hidden');
       }
+      syncAlbumFollowBtn(albObj.artist || album.artist || '', albObj.artistAvatar || album.artistAvatar || '');
       const prettyDate = formatReleaseDatePretty(albObj.releaseDate || album.releaseDate || '');
       if (relDateEl) {
         if (prettyDate && !isMix) {
-          relDateEl.textContent = (ru ? 'Дата выпуска: ' : 'Release date: ') + prettyDate;
+          relDateEl.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><span>${escapeHtml(prettyDate)}</span>`;
           relDateEl.classList.remove('hidden');
         } else {
-          relDateEl.textContent = '';
+          relDateEl.innerHTML = '';
           relDateEl.classList.add('hidden');
         }
       }
-      const gList = Array.isArray(albObj.genres) ? albObj.genres.filter(Boolean).slice(0, 3) : [];
+      const gList = Array.isArray(albObj.genres) ? albObj.genres.filter(Boolean).slice(0, 2) : [];
       if (genresEl) {
         if (gList.length && !isMix) {
           genresEl.innerHTML = gList.map(g => `<span class="album-genre-chip">${escapeHtml(g)}</span>`).join('');
@@ -7611,17 +7642,21 @@ document.addEventListener('DOMContentLoaded', async () => {
           genresEl.classList.add('hidden');
         }
       }
+      const totalSec = trList.reduce((acc, t) => acc + Math.round((t.durationMs ? t.durationMs / 1000 : Number(t.duration) || 0)), 0);
+      const mins = Math.max(1, Math.round(totalSec / 60));
+      if (countEl && trList.length) {
+        const cntRu = trList.length === 1 ? '1 трек' : (trList.length >= 2 && trList.length <= 4 ? `${trList.length} трека` : `${trList.length} треков`);
+        const cntStr = ru ? cntRu : (trList.length === 1 ? '1 track' : `${trList.length} tracks`);
+        const durStr = ru ? `${mins} мин` : `${mins} min`;
+        countEl.textContent = [relLabel, albObj.year || album.year || '', cntStr, durStr].filter(Boolean).join(' • ');
+      }
       if (footerEl) {
         if (!isMix && trList.length) {
-          const totalSec = trList.reduce((acc, t) => acc + Math.round((t.durationMs ? t.durationMs / 1000 : Number(t.duration) || 0)), 0);
-          const mins = Math.floor(totalSec / 60);
-          const secs = totalSec % 60;
-          const durStr = mins > 0 ? (ru ? `${mins} мин ${secs} сек` : `${mins} min ${secs} sec`) : `${secs} s`;
           const leftParts = [];
           if (prettyDate) leftParts.push((ru ? 'Дата выпуска: ' : 'Released: ') + prettyDate);
           if (albObj.copyright) leftParts.push(albObj.copyright);
           leftParts.push('YouTube Music');
-          footerEl.innerHTML = `<span>${escapeHtml(leftParts.join(' · '))}</span><span>${escapeHtml(trList.length + (ru ? ' трек.' : ' tracks') + ' · ' + durStr)}</span>`;
+          footerEl.innerHTML = `<span>${escapeHtml(leftParts.join(' · '))}</span>`;
           footerEl.classList.remove('hidden');
         } else {
           footerEl.classList.add('hidden');
@@ -7711,11 +7746,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       if (albumArtist && !isMix) setAlbumArtist(albumArtist);
       updateAlbumRichMeta(resolvedAlbumObj, tracks);
-
-      if (countEl) {
-        const cnt = tracks.length === 1 ? T('1 track') : Tf('{0} tracks', tracks.length);
-        countEl.textContent = [T(kind), albumYear, cnt].filter(Boolean).join(' · ');
-      }
 
       album._tracks = tracks;
       if (!album.trackCount) album.trackCount = tracks.length;
@@ -13581,8 +13611,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   let settingsCat = 'interface';
   function settingsCatLabel(cat) {
     const b = document.querySelector(`#settings-nav .settings-nav-btn[data-cat="${cat}"] span`);
-    return b ? b.textContent.trim() : '';
+    const raw = b ? b.textContent.trim() : '';
+    return raw ? T(raw) : '';
   }
+  window.addEventListener('noctra:lang', () => {
+    const title = document.getElementById('settings-pane-title');
+    if (title && settingsCat) title.textContent = settingsCatLabel(settingsCat);
+  });
   function showSettingsCategory(cat) {
     if (cat === 'appearance' || !cat) cat = 'interface';
     // a remembered category that no longer exists (a plugin's, a removed one): start at Interface
@@ -18490,13 +18525,20 @@ document.addEventListener('DOMContentLoaded', async () => {
   ];
   function readStyleMixes() {
     const cached = safeJson(STYLE_MIX_KEY, null);
-    if (!cached || cached.day !== localDayKey() || !Array.isArray(cached.playlists)) return null;
+    if (!cached || cached.day !== localDayKey() || !Array.isArray(cached.playlists) || cached.playlists.length === 0) return null;
     return cached;
   }
   async function generateStylePlaylists(force = false) {
     if (!getAdv('my_wave', true) || styleMixesBusy) return;
     if (!force && readStyleMixes()) return;
+    if (!state.serverPort) {
+      if (!styleMixesTimer) {
+        styleMixesTimer = setTimeout(() => { styleMixesTimer = 0; generateStylePlaylists(force); }, 1200);
+      }
+      return;
+    }
     styleMixesBusy = true;
+    renderMadeForYou();
     const day = localDayKey();
     const generated = [];
     const targetCount = 50;
@@ -18567,7 +18609,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (data && data.success && Array.isArray(data.tracks)) data.tracks.forEach(tryAdd);
           } catch (_) {}
         }
-        if (tracks.length >= 8) {
+        if (tracks.length >= 4) {
           const artists = Array.from(new Set(tracks.slice(0, 10).map(t => t.artist).filter(Boolean))).slice(0, 4);
           generated.push({
             id: `${bp.id}_${day}`,
@@ -18586,7 +18628,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     } catch (_) {
     } finally {
       styleMixesBusy = false;
-      try { localStorage.setItem(STYLE_MIX_KEY, JSON.stringify({ day, playlists: generated })); } catch (_) {}
+      if (generated.length > 0) {
+        try { localStorage.setItem(STYLE_MIX_KEY, JSON.stringify({ day, playlists: generated })); } catch (_) {}
+      }
       renderMadeForYou();
     }
   }
@@ -18602,12 +18646,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     const cachedStyles = readStyleMixes();
     const stylePlaylists = cachedStyles ? cachedStyles.playlists : [];
     if (!cached && !mixesBusy && !mixesTimer) {
-      // not straight away: the home page's own recommendations go first; and not while nobody sees the
-      // window (each mix runs yt-dlp several times, #16): the home page asks again when it's shown
-      mixesTimer = setTimeout(() => { mixesTimer = 0; if (!document.hidden && state.isWindowVisible !== false) generateDailyMixes(false); }, 3000);
+      mixesTimer = setTimeout(() => { mixesTimer = 0; if (!document.hidden && state.isWindowVisible !== false) generateDailyMixes(false); }, 2500);
     }
     if (!cachedStyles && !styleMixesBusy && !styleMixesTimer) {
-      styleMixesTimer = setTimeout(() => { styleMixesTimer = 0; if (!document.hidden && state.isWindowVisible !== false) generateStylePlaylists(false); }, 5500);
+      styleMixesTimer = setTimeout(() => { styleMixesTimer = 0; if (!document.hidden && state.isWindowVisible !== false) generateStylePlaylists(false); }, 1400);
     }
     const wave = Array.isArray(myWaveCurrentTracks) ? myWaveCurrentTracks : [];
     if (!wave.length && !mixes.length && !stylePlaylists.length && !mixesBusy && !styleMixesBusy) { sec.hidden = true; return; }
@@ -18672,6 +18714,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
     if (mixesBusy) {
       for (let n = mixes.length + 1; n <= Math.max(mixes.length + 1, plannedMixes); n++) row.appendChild(spSpinnerCard(Tf('Daily Mix {0}', n)));
+    }
+    if (styleMixesBusy) {
+      STYLE_PLAYLIST_BLUEPRINTS.slice(stylePlaylists.length, stylePlaylists.length + 2).forEach((bp) => {
+        row.appendChild(spSpinnerCard(isRuUi ? bp.titleRu : bp.titleEn));
+      });
     }
     finishRow(row);
   }
@@ -18964,18 +19011,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     sec.hidden = false;
     row.innerHTML = '';
     newReleasesList.slice(0, 12).forEach((r) => {
-      const card = document.createElement('div');
-      card.className = 'sp-card sp-release-card';
-      card.setAttribute('role', 'button');
-      card.tabIndex = 0;
-      card.innerHTML = `
-        <div class="sp-card-art">
-          <img src="${escapeHtml(r.cover || '')}" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">
-          <span class="sp-release-age-pill">${escapeHtml(formatRelAge(r.releaseDate))}</span>
-        </div>
-        <div class="sp-card-title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</div>
-        <div class="sp-card-sub">${escapeHtml(r.artist)} · ${escapeHtml(releaseTypeLabel(r))}</div>`;
-      card.addEventListener('click', () => openReleaseItem(r));
+      const card = spCard({
+        cover: r.cover || '',
+        title: r.title || '',
+        sub: `${r.artist || ''} · ${releaseTypeLabel(r)}`,
+        onClick: () => openReleaseItem(r)
+      });
+      const cw = card.querySelector('.sp-card-cover');
+      if (cw) {
+        const pill = document.createElement('span');
+        pill.className = 'sp-release-age-pill';
+        pill.textContent = formatRelAge(r.releaseDate);
+        cw.appendChild(pill);
+      }
       row.appendChild(card);
     });
     finishRow(row);

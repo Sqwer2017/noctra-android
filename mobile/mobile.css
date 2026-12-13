@@ -3738,30 +3738,29 @@ html.is-mobile .enc-slide {
    Styled Artist Cards, Redesigned Album View, Encore Glass & Supabase Cloud
    ========================================================================= */
 
-/* 1. Top "Итоги года" Pill Button */
-.top-rewind-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 12px;
-  border-radius: 999px;
-  border: 1px solid rgba(168, 85, 247, 0.45);
-  background: linear-gradient(135deg, rgba(139, 92, 246, 0.28), rgba(236, 72, 153, 0.22));
-  color: #f5f3ff;
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-  flex-shrink: 0;
+/* 1. Top "Итоги года" Round Button */
+html.is-mobile .top-rewind-btn {
+  width: 38px !important;
+  height: 38px !important;
+  min-width: 38px !important;
+  min-height: 38px !important;
+  padding: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border-radius: 50% !important;
+  border: 1px solid rgba(168, 85, 247, 0.5) !important;
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.34), rgba(236, 72, 153, 0.26)) !important;
+  color: #f5f3ff !important;
+  flex-shrink: 0 !important;
   cursor: pointer;
-  box-shadow: 0 4px 16px rgba(139, 92, 246, 0.24);
+  box-shadow: 0 4px 16px rgba(139, 92, 246, 0.3);
   transition: transform 0.16s ease, box-shadow 0.2s ease;
 }
-.top-rewind-btn:active { transform: scale(0.95); }
-.top-rewind-spark { color: #fde68a; font-size: 13px; }
-@media (max-width: 440px) {
-  .top-rewind-btn { padding: 6px 9px; gap: 4px; font-size: 11px; }
-  .top-rewind-btn .noctra-beta-badge { display: none; }
-}
+html.is-mobile .top-rewind-btn:active { transform: scale(0.92); }
+html.is-mobile .top-rewind-btn .top-rewind-label,
+html.is-mobile .top-rewind-btn .noctra-beta-badge { display: none !important; }
+.top-rewind-spark { color: #fde68a; font-size: 16px; line-height: 1; }
 
 /* 2. Search Live Autocomplete Dropdown & Pagination */
 .search-box-wrapper { position: relative; }
@@ -4130,52 +4129,182 @@ html.is-mobile .enc-slide {
   .release-row-work { flex: 1 1 65%; }
 }
 
-/* 6. Redesigned Album View Meta & Footer */
-.album-release-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  background: rgba(255, 255, 255, 0.12);
-  color: #f8fafc;
-  margin-top: 10px;
-  margin-bottom: 4px;
+/* 6. Redesigned Mobile Album View (Matches Reference Screenshot) */
+html.is-mobile #view-album {
+  padding-top: 8px !important;
 }
-.album-artist-row {
+html.is-mobile .album-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px 12px;
+  position: relative;
+  z-index: 4;
+}
+html.is-mobile .album-top-bar-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.92);
+  letter-spacing: -0.01em;
+}
+html.is-mobile .album-top-bar-spacer {
+  width: 38px;
+  flex-shrink: 0;
+}
+html.is-mobile #view-album .album-layout {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 16px !important;
+}
+html.is-mobile #view-album .album-side {
+  width: 100% !important;
+  position: static !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  text-align: left !important;
+  padding: 0 4px !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+html.is-mobile #view-album .album-cover-wrapper {
+  width: 214px !important;
+  height: 214px !important;
+  margin: 4px auto 18px !important;
+  border-radius: 22px !important;
+  overflow: hidden;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55) !important;
+}
+html.is-mobile #view-album .album-info-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  gap: 7px;
+}
+html.is-mobile #album-detail-title {
+  font-size: 26px !important;
+  font-weight: 800 !important;
+  line-height: 1.15 !important;
+  text-align: left !important;
+  margin: 0 !important;
+  letter-spacing: -0.02em;
+}
+html.is-mobile .album-artist-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  justify-content: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
 }
 .album-artist-avatar {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   object-fit: cover;
+  flex-shrink: 0;
 }
-.album-artist-avatar.hidden { display: none !important; }
-.album-release-date-line {
+.album-artist-avatar.hidden, .album-artist-verified.hidden, .album-follow-artist-btn.hidden { display: none !important; }
+html.is-mobile #album-detail-artist {
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  color: rgba(255, 255, 255, 0.94) !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+.album-follow-artist-btn {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
   font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.album-follow-artist-btn.is-following {
+  background: rgba(168, 85, 247, 0.22);
+  border-color: rgba(168, 85, 247, 0.48);
+  color: #e9d5ff;
+}
+html.is-mobile #album-detail-count {
+  font-size: 13px !important;
+  color: rgba(255, 255, 255, 0.64) !important;
+  text-align: left !important;
+  margin: 0 !important;
+}
+.album-date-genre-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 1px;
+}
+.album-release-date-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
   color: rgba(255, 255, 255, 0.66);
-  margin-top: 4px;
 }
 .album-release-date-line.hidden, .album-genres-line.hidden, .album-detail-footer.hidden { display: none !important; }
 .album-genres-line {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   gap: 6px;
-  justify-content: center;
-  margin-top: 6px;
 }
 .album-genre-chip {
-  padding: 2px 9px;
+  padding: 3px 10px;
   border-radius: 999px;
-  font-size: 10.5px;
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.78);
+  font-size: 11.5px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.86);
+}
+html.is-mobile #view-album .album-actions {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  width: 100% !important;
+  gap: 10px !important;
+  margin-top: 8px !important;
+}
+html.is-mobile .album-play-pill {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  height: 46px !important;
+  min-width: 132px !important;
+  padding: 0 22px !important;
+  border-radius: 999px !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  margin-top: 0 !important;
+  box-shadow: 0 8px 24px rgba(139, 92, 246, 0.34);
+}
+html.is-mobile .album-actions-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+html.is-mobile .album-circle-btn {
+  width: 44px !important;
+  height: 44px !important;
+  min-width: 44px !important;
+  border-radius: 50% !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  background: rgba(255, 255, 255, 0.08) !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+html.is-mobile #view-album .track-row.playing {
+  background: rgba(255, 255, 255, 0.11) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-radius: 16px !important;
 }
 .album-detail-footer {
   display: flex;
@@ -4271,4 +4400,63 @@ html.is-mobile .enc-slide {
   backdrop-filter: blur(26px);
   -webkit-backdrop-filter: blur(26px);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+
+/* 9. Fix Language Dropdown Clipping + Draggable Theme Sliders + Liquid Glass Steppers */
+html.is-mobile #view-settings .setting-item:has(.m3-dropdown.open),
+html.is-mobile #setting-ui-lang-row,
+html.is-mobile #view-settings .m3-group:has(.m3-dropdown.open) {
+  overflow: visible !important;
+  position: relative;
+  z-index: 40;
+}
+html.is-mobile #ui-lang-dropdown.open .m3-dropdown-menu,
+html.is-mobile #tr-lang-dropdown.open .m3-dropdown-menu {
+  position: relative !important;
+  top: 6px !important;
+  left: 0 !important;
+  right: 0 !important;
+  width: 100% !important;
+  max-height: 56vh !important;
+  display: flex !important;
+  flex-direction: column !important;
+  z-index: 200 !important;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55) !important;
+}
+html.is-mobile #ui-lang-list,
+html.is-mobile #tr-lang-dropdown .m3-dropdown-list {
+  max-height: 44vh !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
+}
+html.is-mobile .nu-ruler.nu-draggable-slider .nu-ruler-ticks,
+html.is-mobile .nu-ruler.nu-draggable-slider .nu-ruler-pointer {
+  pointer-events: none !important;
+}
+html.is-mobile .nu-ruler.nu-draggable-slider input[type="range"] {
+  pointer-events: auto !important;
+  touch-action: pan-y;
+}
+html.is-mobile #setting-liquid-glass-physics .nu-stepper {
+  margin-top: 6px;
+  margin-bottom: 6px;
+}
+
+.sp-card-cover { position: relative; }
+.sp-style-badge {
+  position: absolute;
+  left: 7px;
+  bottom: 7px;
+  z-index: 2;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(12, 10, 20, 0.8);
+  color: #f5f3ff;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: none;
 }
