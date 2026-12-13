@@ -23,6 +23,28 @@ const { searchSoundcloudApi } = require('./soundcloud-search');
 const { copyStreamToCache } = require('./cache-copy');
 const streamSource = require('./stream-source');
 const ytFast = require('./yt-fast');
+const { createNoctraBackendExt } = require('./noctra-backend-ext');
+let _noctraExtInstance = null;
+function getNoctraExt() {
+  if (!_noctraExtInstance) {
+    _noctraExtInstance = createNoctraBackendExt({
+      ytmRequest,
+      httpsJson,
+      fetchItunesJson,
+      itunesCountryParam,
+      libraryPages,
+      ytmArtist,
+      findCachedFile,
+      ytArtistCache,
+      directYoutubeSearch,
+      prefetchTrack,
+      trimCache,
+      getAlbumCache,
+      setAlbumCache
+    });
+  }
+  return _noctraExtInstance;
+}
 // request headers yt-dlp would use for each media URL it resolved (#17), for the audio proxy
 const streamHeaders = new Map();
 function rememberStreamHeaders(url, headers) {
@@ -6394,7 +6416,7 @@ const server = http.createServer(guardHandler(async (req, res) => {
   }
 
   if (parsedUrl.pathname === '/api/albums/tracks' || parsedUrl.pathname === '/api/album' || parsedUrl.pathname === '/api/album-tracks') {
-    return handleAlbumTracks(req, res, parsedUrl);
+    return getNoctraExt().handleEnhancedAlbumTracks(req, res, parsedUrl);
   }
 
   if (parsedUrl.pathname === '/api/trending') {
@@ -6495,10 +6517,32 @@ const server = http.createServer(guardHandler(async (req, res) => {
     return handleSpotifyLibrary(req, res, parsedUrl.query);
   }
 
+  if (parsedUrl.pathname === '/api/suggest') {
+    return getNoctraExt().handleSearchSuggestions(req, res, parsedUrl.query.q || '');
+  }
+
+  if (parsedUrl.pathname === '/api/new-releases' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => { if (res.writableEnded) return; body += chunk; if (body.length > MAX_BODY_BYTES) { body = ''; req.removeAllListeners('data'); req.removeAllListeners('end'); res.writeHead(413, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ success: false, error: 'payload too large' })); req.resume(); } });
+    req.on('end', () => getNoctraExt().handleNewReleases(req, res, safeJsonParse(body, {})));
+    return;
+  }
+
+  if (parsedUrl.pathname === '/api/tracks/plays' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => { if (res.writableEnded) return; body += chunk; if (body.length > MAX_BODY_BYTES) { body = ''; req.removeAllListeners('data'); req.removeAllListeners('end'); res.writeHead(413, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ success: false, error: 'payload too large' })); req.resume(); } });
+    req.on('end', () => getNoctraExt().handleTracksPlaysBatch(req, res, safeJsonParse(body, {})));
+    return;
+  }
+
   if (parsedUrl.pathname === '/api/search') {
     const q = parsedUrl.query.q || '';
     const platform = parsedUrl.query.platform || 'youtube';
     const limit = Math.max(1, Math.min(50, parseInt(parsedUrl.query.limit || '20', 10) || 20));
+    const offset = Math.max(0, parseInt(parsedUrl.query.offset || '0', 10) || 0);
+    if (platform === 'ytmusic' || platform === 'youtube') {
+      return getNoctraExt().handleEnhancedYtmSearch(req, res, q, platform, limit, offset);
+    }
     return handleSearch(req, res, q, platform, limit);
   }
 
@@ -6542,7 +6586,8 @@ const server = http.createServer(guardHandler(async (req, res) => {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ success: false, error: 'Missing artist name' }));
     }
-    const info = await fetchArtistInfo(name, parsedUrl.query.id || '', parsedUrl.query.video || '');
+    const baseInfo = await fetchArtistInfo(name, parsedUrl.query.id || '', parsedUrl.query.video || '');
+    const info = await getNoctraExt().enrichArtistProfile(baseInfo, name, parsedUrl.query.id || '').catch(() => baseInfo);
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ success: true, artist: info }));
   }

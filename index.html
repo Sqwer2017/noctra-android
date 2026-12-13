@@ -90,6 +90,11 @@
   </header>
 
   <div class="top-nav">
+    <button type="button" class="top-rewind-btn" id="btn-top-rewind" title="Итоги года">
+      <span class="top-rewind-spark">✦</span>
+      <span class="top-rewind-label" data-no-i18n>Итоги года</span>
+      <span class="noctra-beta-badge">NEW</span>
+    </button>
     <div class="search-box-wrapper">
       <div class="search-box">
         <button id="search-icon-btn" class="search-icon-btn" title="Search" type="button">
@@ -103,6 +108,7 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
         </button>
       </div>
+      <div class="search-suggest-dropdown hidden" id="search-suggest-dropdown"></div>
     </div>
 
     <div class="platform-switch-container">
@@ -161,10 +167,17 @@
           </div>
         </button>
 
-        <button class="nav-item nav-collapsed" data-view="artists" id="nav-artists" title="Artists">
+        <button class="nav-item" data-view="artists" id="nav-artists" title="Artists">
           <div class="nav-indicator">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg>
             <span class="nav-badge" id="artists-count">0</span>
+          </div>
+        </button>
+
+        <button class="nav-item" data-view="releases" id="nav-releases" title="New releases">
+          <div class="nav-indicator">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span class="nav-badge hidden" id="releases-count">0</span>
           </div>
         </button>
 
@@ -315,6 +328,15 @@
               <h2><svg class="sp-ico" viewBox="0 0 24 24"><path d="M12 2c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-6 1-9z"/></svg><span>Trending now</span></h2>
               <div class="sp-row" id="sp-trend"></div>
             </section>
+            <section class="sp-section" id="sp-releases-sec" hidden>
+              <h2>
+                <svg class="sp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                <span data-no-i18n>Новые релизы</span>
+                <span class="noctra-beta-badge">NEW</span>
+                <button class="btn-text sp-see-all-btn" id="btn-home-releases-all" type="button" data-no-i18n>Все →</button>
+              </h2>
+              <div class="sp-row" id="sp-releases"></div>
+            </section>
             <section class="sp-section" id="sp-artists-sec" hidden>
               <h2><svg class="sp-ico" viewBox="0 0 24 24"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg><span>Your artists</span></h2>
               <div class="sp-row fav-artists-row" id="sp-artists"></div>
@@ -327,6 +349,7 @@
         </div>
 
         <div class="search-results-container hidden" id="search-results-container" data-filter="all">
+          <div class="search-corrected-banner hidden" id="search-corrected-banner"></div>
           <div class="search-filter-chips" id="search-filter-chips" role="tablist">
             <button type="button" class="chip-btn active" data-filter="all" role="tab" aria-selected="true">All</button>
             <button type="button" class="chip-btn" data-filter="songs" role="tab" aria-selected="false">Songs</button>
@@ -336,6 +359,9 @@
           <div id="search-artist-card-container"></div>
           <div id="search-albums-container"></div>
           <div class="tracks-list" id="search-tracks-list"></div>
+          <div class="search-load-more-wrap hidden" id="search-load-more-wrap">
+            <button type="button" class="btn-outline-pill search-load-more-btn" id="btn-search-load-more" data-no-i18n>Показать ещё (+20)</button>
+          </div>
         </div>
       </section>
 
@@ -405,6 +431,7 @@
             <h2>Artists</h2>
             <span class="view-subtitle" id="artists-subtitle">0 artists followed</span>
           </div>
+          <button type="button" class="btn-outline-pill" id="btn-artists-open-releases" data-no-i18n>🔔 Новые релизы</button>
           <select class="pill-select" id="artists-sort" title="Sort artists" aria-label="Sort artists" hidden><option value="custom">Recently followed</option><option value="name-asc">Name (A-Z)</option><option value="plays-desc">Most played</option></select>
           <div class="m3-dropdown sort-dropdown" id="artists-sort-dropdown">
             <button class="m3-dropdown-trigger" id="artists-sort-trigger" type="button" title="Sort artists" aria-label="Sort artists" aria-haspopup="listbox">
@@ -416,6 +443,29 @@
           </div>
         </div>
         <div class="followed-artists-grid" id="followed-artists-grid"></div>
+      </section>
+
+      <section class="content-view" id="view-releases">
+        <div class="view-header releases-view-header">
+          <div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <h2 data-no-i18n>Новые релизы</h2>
+              <span class="noctra-beta-badge">NEW</span>
+            </div>
+            <span class="view-subtitle" id="releases-subtitle" data-no-i18n>Свежие релизы от избранных исполнителей за последние 6 месяцев</span>
+          </div>
+          <button type="button" class="btn-outline-pill" id="btn-refresh-releases" data-no-i18n>Обновить</button>
+        </div>
+        <div class="releases-filter-chips" id="releases-filter-chips">
+          <button type="button" class="chip-btn active" data-rel-filter="all" data-no-i18n>Все</button>
+          <button type="button" class="chip-btn" data-rel-filter="album" data-no-i18n>Альбомы</button>
+          <button type="button" class="chip-btn" data-rel-filter="single" data-no-i18n>Синглы</button>
+          <button type="button" class="chip-btn" data-rel-filter="ep" data-no-i18n>EP</button>
+          <button type="button" class="chip-btn" data-rel-filter="week" data-no-i18n>За неделю</button>
+          <button type="button" class="chip-btn" data-rel-filter="month" data-no-i18n>За месяц</button>
+        </div>
+        <div id="releases-hot-section" class="releases-hot-section hidden"></div>
+        <div id="releases-feed-list" class="releases-feed-list"></div>
       </section>
 
       <section class="content-view" id="view-local">
@@ -547,13 +597,20 @@
         <div class="album-layout">
           <aside class="album-side">
             <div class="album-cover-wrapper" id="album-detail-cover"></div>
+            <div class="album-release-badge" id="album-release-badge">АЛЬБОМ</div>
             <h2 id="album-detail-title">Album title</h2>
-            <button class="album-artist-btn" id="album-detail-artist" type="button"></button>
+            <div class="album-artist-row">
+              <img class="album-artist-avatar hidden" id="album-detail-artist-avatar" src="" alt="">
+              <button class="album-artist-btn" id="album-detail-artist" type="button"></button>
+            </div>
             <div class="album-meta-line" id="album-detail-count">0 tracks</div>
+            <div class="album-release-date-line hidden" id="album-detail-release-date"></div>
+            <div class="album-genres-line hidden" id="album-detail-genres"></div>
             <div class="album-actions">
               <button class="btn-pill-primary" id="btn-play-album" type="button" title="Play" aria-label="Play" style="margin-top:16px;width:64px;height:64px;min-width:64px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;" disabled>
                 <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor" style="margin-left:3px;"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
               </button>
+              <button type="button" class="btn-icon-pill" id="btn-shuffle-album" title="Shuffle" aria-label="Shuffle"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg></button>
               <button type="button" class="btn-icon-pill" id="btn-save-album" title="Save album" aria-label="Save album" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></button>
               <button type="button" class="btn-icon-pill" id="btn-save-mix-playlist" title="Save as playlist" aria-label="Save as playlist" style="display:none;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg></button>
               <button type="button" class="btn-icon-pill" id="btn-download-album" title="Download album" aria-label="Download album" disabled><svg class="dl-album-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg><svg class="dl-album-done" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg><span class="dl-album-progress"></span></button>
@@ -562,6 +619,7 @@
           </aside>
           <div class="album-tracks-col">
             <div class="tracks-list" id="album-tracks-list"></div>
+            <div class="album-detail-footer hidden" id="album-detail-footer"></div>
           </div>
         </div>
       </section>
@@ -612,6 +670,11 @@
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
               <span>Albums</span>
             </button>
+            <button class="artist-horiz-tab" id="artist-tab-discography" data-artist-tab="discography" type="button">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+              <span data-no-i18n>Дискография</span>
+              <span class="noctra-beta-badge">NEW</span>
+            </button>
           </nav>
           <div class="artist-tab-pane active" id="artist-pane-tracks">
             <div class="artist-tracks-header">
@@ -627,6 +690,13 @@
               <span class="view-subtitle" id="artist-albums-count" data-i18n></span>
             </div>
             <div class="artist-albums-grid" id="artist-albums-grid"></div>
+          </div>
+          <div class="artist-tab-pane hidden" id="artist-pane-discography">
+            <div class="artist-tracks-header">
+              <h2 class="artist-tracks-title" data-no-i18n>Дискография</h2>
+              <span class="view-subtitle" id="artist-discography-count" data-no-i18n></span>
+            </div>
+            <div class="artist-albums-grid" id="artist-discography-grid"></div>
           </div>
         </div>
       </section>

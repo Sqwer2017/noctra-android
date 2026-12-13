@@ -7551,6 +7551,87 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
     setAlbumArtist(album.artist || '');
 
+    const albumArtistRow = document.getElementById('album-detail-artist-avatar');
+    if (albumArtistRow) {
+      if (album.artistAvatar) {
+        albumArtistRow.src = album.artistAvatar;
+        albumArtistRow.classList.remove('hidden');
+      } else {
+        albumArtistRow.classList.add('hidden');
+      }
+    }
+
+    const badgeEl = document.getElementById('album-release-badge');
+    const resolveReleaseBadge = (rt, tc, isM) => {
+      const ru = localStorage.getItem('muriel_ui_lang') === 'ru';
+      if (isM) return ru ? 'ПЛЕЙЛИСТ' : 'MIX';
+      const t = String(rt || '').toLowerCase();
+      if (t === 'single' || tc === 1) return ru ? 'СИНГЛ' : 'SINGLE';
+      if (t === 'ep' || (tc >= 2 && tc <= 6)) return 'EP';
+      return ru ? 'АЛЬБОМ' : 'ALBUM';
+    };
+    if (badgeEl) badgeEl.textContent = resolveReleaseBadge(album.recordType || album.type, album.trackCount, isMix);
+
+    const relDateEl = document.getElementById('album-detail-release-date');
+    const genresEl = document.getElementById('album-detail-genres');
+    const footerEl = document.getElementById('album-detail-footer');
+    const formatReleaseDatePretty = (iso) => {
+      if (!iso) return '';
+      try {
+        const d = new Date(String(iso).slice(0, 10) + 'T00:00:00');
+        if (isNaN(d.getTime())) return String(iso);
+        const lang = localStorage.getItem('muriel_ui_lang') === 'ru' ? 'ru-RU' : 'en-US';
+        return d.toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric' });
+      } catch (_) { return String(iso); }
+    };
+    const updateAlbumRichMeta = (albObj, trList) => {
+      const ru = localStorage.getItem('muriel_ui_lang') === 'ru';
+      if (badgeEl) badgeEl.textContent = resolveReleaseBadge(albObj.recordType || albObj.type, trList.length || albObj.trackCount, isMix);
+      if (albumArtistRow && albObj.artistAvatar) {
+        albumArtistRow.src = albObj.artistAvatar;
+        albumArtistRow.classList.remove('hidden');
+      }
+      const prettyDate = formatReleaseDatePretty(albObj.releaseDate || album.releaseDate || '');
+      if (relDateEl) {
+        if (prettyDate && !isMix) {
+          relDateEl.textContent = (ru ? 'Дата выпуска: ' : 'Release date: ') + prettyDate;
+          relDateEl.classList.remove('hidden');
+        } else {
+          relDateEl.textContent = '';
+          relDateEl.classList.add('hidden');
+        }
+      }
+      const gList = Array.isArray(albObj.genres) ? albObj.genres.filter(Boolean).slice(0, 3) : [];
+      if (genresEl) {
+        if (gList.length && !isMix) {
+          genresEl.innerHTML = gList.map(g => `<span class="album-genre-chip">${escapeHtml(g)}</span>`).join('');
+          genresEl.classList.remove('hidden');
+        } else {
+          genresEl.innerHTML = '';
+          genresEl.classList.add('hidden');
+        }
+      }
+      if (footerEl) {
+        if (!isMix && trList.length) {
+          const totalSec = trList.reduce((acc, t) => acc + Math.round((t.durationMs ? t.durationMs / 1000 : Number(t.duration) || 0)), 0);
+          const mins = Math.floor(totalSec / 60);
+          const secs = totalSec % 60;
+          const durStr = mins > 0 ? (ru ? `${mins} мин ${secs} сек` : `${mins} min ${secs} sec`) : `${secs} s`;
+          const leftParts = [];
+          if (prettyDate) leftParts.push((ru ? 'Дата выпуска: ' : 'Released: ') + prettyDate);
+          if (albObj.copyright) leftParts.push(albObj.copyright);
+          leftParts.push('YouTube Music');
+          footerEl.innerHTML = `<span>${escapeHtml(leftParts.join(' · '))}</span><span>${escapeHtml(trList.length + (ru ? ' трек.' : ' tracks') + ' · ' + durStr)}</span>`;
+          footerEl.classList.remove('hidden');
+        } else {
+          footerEl.classList.add('hidden');
+        }
+      }
+    };
+    if (relDateEl) relDateEl.classList.add('hidden');
+    if (genresEl) genresEl.classList.add('hidden');
+    if (footerEl) footerEl.classList.add('hidden');
+
     const countEl = document.getElementById('album-detail-count');
     const baseCount = album.trackCount ? `${album.trackCount} track${album.trackCount === 1 ? '' : 's'}` : '';
     const initialMeta = [kind, album.year, baseCount].filter(Boolean).join(' · ');
@@ -7590,29 +7671,37 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     try {
-      let tracks = isMix && Array.isArray(album.tracks) && album.tracks.length ? album.tracks : null;
+      const hasEmbeddedTracks = (isMix || album.source === 'track') && Array.isArray(album.tracks) && album.tracks.length;
+      let tracks = hasEmbeddedTracks ? album.tracks : null;
       let albumArtist = album.artist || '';
       let albumYear = album.year || '';
+      let resolvedAlbumObj = { ...album };
       if (!tracks) {
-        // the id first; the title and artist find the album when the id doesn't (iTunes gives it another id in
-        // another country, and saved albums come along from linked devices)
-        const q = new URLSearchParams({ id: album.id });
-        if (album.title) q.set('title', album.title);
-        if (album.artist) q.set('artist', album.artist);
-        if (album.source) q.set('source', album.source);
-        const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/album-tracks?${q}`);
-        const data = await res.json();
-        if (currentAlbumRunId !== runId) return;
+        try {
+          const q = new URLSearchParams({ id: album.id });
+          if (album.title) q.set('title', album.title);
+          if (album.artist) q.set('artist', album.artist);
+          if (album.source) q.set('source', album.source);
+          const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/album-tracks?${q}`);
+          const data = await res.json();
+          if (currentAlbumRunId !== runId) return;
+          if (data && data.success && Array.isArray(data.tracks) && data.tracks.length > 0) {
+            tracks = data.tracks;
+            if (data.album) resolvedAlbumObj = { ...resolvedAlbumObj, ...data.album };
+            albumArtist = (data.album && data.album.artist) || albumArtist;
+            albumYear = (data.album && data.album.year) || albumYear;
+          }
+        } catch (_) {}
 
-        if (!data || !data.success || !Array.isArray(data.tracks) || data.tracks.length === 0) {
-          throw new Error(data && data.error ? data.error : 'Failed to load album tracks');
+        // Clean fallback for 1-track singles from Discography if external lookup had no collection
+        if ((!tracks || !tracks.length) && Array.isArray(album.fallbackTracks) && album.fallbackTracks.length) {
+          tracks = album.fallbackTracks;
         }
-        tracks = data.tracks;
-        albumArtist = (data.album && data.album.artist) || albumArtist;
-        albumYear = (data.album && data.album.year) || albumYear;
-        // opened without a cover (a saved album from a device that had none): the album's own, here and in the saved list
-        if (!album.cover && data.album && data.album.cover) {
-          album.cover = data.album.cover;
+        if (!tracks || !tracks.length) {
+          throw new Error('Failed to load album tracks');
+        }
+        if (!album.cover && resolvedAlbumObj.cover) {
+          album.cover = resolvedAlbumObj.cover;
           if (coverEl) coverEl.innerHTML = `<img loading="lazy" decoding="async" src="${escapeHtml(album.cover)}" alt="${escapeHtml(album.title)}" style="width:100%;height:100%;aspect-ratio:1;border-radius:20px;object-fit:cover;box-shadow:none;" />`;
           if (albumHeroFx) albumHeroFx.style.backgroundImage = `url("${album.cover}")`;
           const saved = getSavedAlbums();
@@ -7621,6 +7710,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
 
       if (albumArtist && !isMix) setAlbumArtist(albumArtist);
+      updateAlbumRichMeta(resolvedAlbumObj, tracks);
 
       if (countEl) {
         const cnt = tracks.length === 1 ? T('1 track') : Tf('{0} tracks', tracks.length);
@@ -7630,28 +7720,43 @@ document.addEventListener('DOMContentLoaded', async () => {
       album._tracks = tracks;
       if (!album.trackCount) album.trackCount = tracks.length;
 
-      // a mix's songs play as they are; an album's are found on YouTube (playAlbumFrom)
-      const items = tracks.map((t, idx) => (isMix ? { ...t, albumArtist } : {
+      const directPlayMode = isMix || album.source === 'track' || tracks.every(t => t && /^[\w-]{11}$/.test(String(t.id || '')) && t.url);
+      const items = tracks.map((t, idx) => (directPlayMode ? { ...t, albumArtist, album: t.album || album.title || '' } : {
         id: `${album.id}_${t.disc || 1}_${t.no || (idx + 1)}`,
         title: t.title,
         artist: t.artist || albumArtist,
         albumArtist: albumArtist,
-        duration: Math.round((t.durationMs || 0) / 1000),
-        durationMs: t.durationMs || 0,
+        duration: Math.round((t.durationMs || (t.duration ? t.duration * 1000 : 0)) / 1000),
+        durationMs: t.durationMs || (t.duration ? t.duration * 1000 : 0),
         album: album.title || '',
         cover: album.cover,
-        thumbnail: album.cover,
+        thumbnail: t.thumbnail || album.cover,
         no: t.no || (idx + 1),
         disc: t.disc || 1,
+        plays: t.plays || 0,
+        playsText: t.playsText || t.listenersText || '',
         ...(t.isExplicit ? { isExplicit: true } : {})
       }));
-      const playFrom = (idx) => (isMix ? playTrack(items[idx], items, idx, 'album') : playAlbumFrom(album, tracks, idx));
-      setupAlbumDownload(album, items, isMix ? items : tracks, isMix);
+      const playFrom = (idx) => (directPlayMode ? playTrack(items[idx], items, idx, 'album') : playAlbumFrom(album, tracks, idx));
+      setupAlbumDownload(album, items, directPlayMode ? items : tracks, directPlayMode);
 
       const playAlbumBtn = document.getElementById('btn-play-album');
       if (playAlbumBtn) {
         playAlbumBtn.disabled = false;
         playAlbumBtn.onclick = () => playFrom(0);
+      }
+      const shuffleAlbumBtn = document.getElementById('btn-shuffle-album');
+      if (shuffleAlbumBtn) {
+        shuffleAlbumBtn.disabled = !items.length;
+        shuffleAlbumBtn.onclick = () => {
+          if (!items.length) return;
+          const rnd = Math.floor(Math.random() * items.length);
+          if (!state.isShuffle) {
+            state.isShuffle = true;
+            try { localStorage.setItem('muriel_shuffle', 'true'); } catch (_) {}
+          }
+          playFrom(rnd);
+        };
       }
 
       if (listEl) {
@@ -7680,6 +7785,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             albumTracksCol._fadeBound = true;
             albumTracksCol.addEventListener('scroll', () => updateFade(albumTracksCol), { passive: true });
           }
+        }
+        const playCountsPending = items.filter(it => !it.playsText && !it.listenersText && it.title);
+        if (playCountsPending.length && typeof enrichRowsPlayCounts === 'function') {
+          enrichRowsPlayCounts(listEl, items);
         }
       }
     } catch (err) {
@@ -7806,8 +7915,140 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
+  // ---- Live Search Autocomplete + Typo Recovery + "+20 Show More" Pagination ----
+  let suggestTimer = null;
+  let suggestSeq = 0;
+  function closeSearchSuggest() {
+    const dd = document.getElementById('search-suggest-dropdown');
+    if (dd) dd.classList.add('hidden');
+  }
+  async function fetchSearchSuggestions(rawVal) {
+    const dd = document.getElementById('search-suggest-dropdown');
+    if (!dd) return;
+    const q = String(rawVal || '').trim();
+    if (q.length < 2 || !state.serverPort || !navigator.onLine) {
+      dd.classList.add('hidden');
+      return;
+    }
+    const seq = ++suggestSeq;
+    try {
+      const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/suggest?q=${encodeURIComponent(q)}`);
+      const data = await res.json();
+      if (seq !== suggestSeq || !data || !data.success) return;
+      if (document.activeElement !== el.searchInput && !dd.matches(':hover')) return;
+      const ru = localStorage.getItem('muriel_ui_lang') === 'ru';
+      const chunks = [];
+      if (data.correctedQuery && data.correctedQuery.toLowerCase() !== q.toLowerCase()) {
+        chunks.push(`<button type="button" class="suggest-item suggest-correction" data-sq="${escapeHtml(data.correctedQuery)}"><span class="suggest-corr-tag">${ru ? 'Возможно, вы искали:' : 'Did you mean:'}</span> <b>${escapeHtml(data.correctedQuery)}</b></button>`);
+      }
+      if (Array.isArray(data.artists) && data.artists.length) {
+        chunks.push(`<div class="suggest-group-label">${ru ? 'Исполнители' : 'Artists'}</div>`);
+        data.artists.slice(0, 3).forEach((a, i) => {
+          chunks.push(`<button type="button" class="suggest-item suggest-artist" data-sartist="${i}">${a.avatar ? `<img class="suggest-thumb is-round" src="${escapeHtml(a.avatar)}" alt="">` : '<span class="suggest-thumb is-round"></span>'}<span class="suggest-copy"><b>${escapeHtml(a.name)}</b><small>${escapeHtml(a.listenersText || (a.fans ? compactCount(a.fans) + (ru ? ' слушателей' : ' listeners') : (ru ? 'Исполнитель' : 'Artist')))}</small></span></button>`);
+        });
+      }
+      if (Array.isArray(data.tracks) && data.tracks.length) {
+        chunks.push(`<div class="suggest-group-label">${ru ? 'Треки' : 'Songs'}</div>`);
+        data.tracks.slice(0, 4).forEach((t, i) => {
+          chunks.push(`<button type="button" class="suggest-item suggest-track" data-strack="${i}">${t.thumbnail ? `<img class="suggest-thumb" src="${escapeHtml(t.thumbnail)}" alt="">` : '<span class="suggest-thumb"></span>'}<span class="suggest-copy"><b>${escapeHtml(t.title)}</b><small>${escapeHtml(t.artist || '')}</small></span></button>`);
+        });
+      }
+      if (Array.isArray(data.queries) && data.queries.length) {
+        data.queries.slice(0, 4).forEach((sq) => {
+          chunks.push(`<button type="button" class="suggest-item suggest-query" data-sq="${escapeHtml(sq)}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/></svg><span>${escapeHtml(sq)}</span></button>`);
+        });
+      }
+      if (!chunks.length) { dd.classList.add('hidden'); return; }
+      dd.innerHTML = chunks.join('');
+      dd.classList.remove('hidden');
+      dd.querySelectorAll('[data-sq]').forEach((b) => b.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const val = b.dataset.sq;
+        if (el.searchInput) el.searchInput.value = val;
+        closeSearchSuggest();
+        performSearch(val);
+      }));
+      dd.querySelectorAll('[data-sartist]').forEach((b) => b.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const a = data.artists[Number(b.dataset.sartist)];
+        closeSearchSuggest();
+        if (a && a.name) openArtistProfile(a.name, { id: a.browseId || '' });
+      }));
+      dd.querySelectorAll('[data-strack]').forEach((b) => b.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const t = data.tracks[Number(b.dataset.strack)];
+        closeSearchSuggest();
+        if (t) playTrack(t, [t], 0, 'search');
+      }));
+    } catch (_) {}
+  }
+
+  if (el.searchInput && !el.searchInput._suggestBound) {
+    el.searchInput._suggestBound = true;
+    el.searchInput.addEventListener('input', () => {
+      clearTimeout(suggestTimer);
+      const v = el.searchInput.value.trim();
+      if (v.length < 2) { closeSearchSuggest(); return; }
+      suggestTimer = setTimeout(() => fetchSearchSuggestions(v), 220);
+    });
+    el.searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' || e.key === 'Enter') closeSearchSuggest();
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest || !e.target.closest('.search-box-wrapper')) closeSearchSuggest();
+    });
+  }
+
+  let searchOffset = 0;
+  let searchHasMore = false;
+  let searchLoadingMore = false;
+
+  async function loadMoreSearchResults() {
+    if (searchLoadingMore || !searchHasMore || !state.searchQuery) return;
+    const token = state.searchToken;
+    const btn = document.getElementById('btn-search-load-more');
+    const wrap = document.getElementById('search-load-more-wrap');
+    searchLoadingMore = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = localStorage.getItem('muriel_ui_lang') === 'ru' ? 'Загрузка…' : 'Loading…';
+    }
+    try {
+      const nextUrl = `http://127.0.0.1:${state.serverPort}/api/search?q=${encodeURIComponent(state.searchQuery)}&platform=${state.platform}&limit=20&offset=${searchOffset}`;
+      const res = await fetch(nextUrl);
+      const data = await res.json();
+      if (state.searchToken !== token) return;
+      const more = (data && data.success && Array.isArray(data.tracks)) ? data.tracks : [];
+      if (more.length) {
+        const startIdx = state.searchResults.length;
+        state.searchResults = state.searchResults.concat(more);
+        searchOffset += more.length;
+        if (el.searchTracksList) {
+          const curId = state.currentTrack ? getTrackCanonicalId(state.currentTrack) : '';
+          const frag = document.createDocumentFragment();
+          more.forEach((tr, i) => frag.appendChild(createTrackRow(tr, startIdx + i, curId, 'search', state.searchResults, el.searchTracksList)));
+          el.searchTracksList.appendChild(frag);
+        }
+      }
+      searchHasMore = Boolean(data && data.hasMore && more.length > 0);
+      if (wrap) wrap.classList.toggle('hidden', !searchHasMore);
+    } catch (_) {
+      searchHasMore = false;
+      if (wrap) wrap.classList.add('hidden');
+    } finally {
+      searchLoadingMore = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = localStorage.getItem('muriel_ui_lang') === 'ru' ? 'Показать ещё (+20)' : 'Show more (+20)';
+      }
+    }
+  }
+  const btnSearchLoadMore = document.getElementById('btn-search-load-more');
+  if (btnSearchLoadMore) btnSearchLoadMore.addEventListener('click', loadMoreSearchResults);
+
   async function performSearch(query) {
     if (!query || !query.trim()) return;
+    closeSearchSuggest();
     // a shared playlist link pasted into the search bar adds the playlist
     if (window.MurielShare && window.MurielShare.payloadFrom(query)) {
       if (el.searchInput) { el.searchInput.value = ''; el.searchInput.blur(); }
@@ -7818,6 +8059,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const searchToken = (state.searchToken || 0) + 1;
     state.searchToken = searchToken;
+    searchOffset = 0;
+    searchHasMore = false;
+    searchLoadingMore = false;
+
+    const corrBanner = document.getElementById('search-corrected-banner');
+    if (corrBanner) { corrBanner.classList.add('hidden'); corrBanner.innerHTML = ''; }
+    const loadMoreWrap = document.getElementById('search-load-more-wrap');
+    if (loadMoreWrap) loadMoreWrap.classList.add('hidden');
 
     state.searchQuery = query.trim().toLowerCase();
     switchView('discover');
@@ -7848,7 +8097,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (el.searchTracksList) el.searchTracksList.innerHTML = `<div class="empty-hint" data-i18n>Offline: connect to the internet to search new tracks</div>`;
         return;
       }
-      const searchUrl = `http://127.0.0.1:${state.serverPort}/api/search?q=${encodeURIComponent(state.searchQuery)}&platform=${state.platform}&limit=20`;
+      const searchUrl = `http://127.0.0.1:${state.serverPort}/api/search?q=${encodeURIComponent(state.searchQuery)}&platform=${state.platform}&limit=20&offset=0`;
       const res = await fetch(searchUrl);
       const data = await res.json();
       if (state.searchToken !== searchToken) return;
@@ -7858,16 +8107,26 @@ document.addEventListener('DOMContentLoaded', async () => {
         throw new Error(data.error || 'Failed to load search results');
       }
 
+      if (data.correctedQuery && data.correctedQuery.toLowerCase() !== trimmedQuery.toLowerCase() && corrBanner) {
+        const ru = localStorage.getItem('muriel_ui_lang') === 'ru';
+        corrBanner.innerHTML = `<span>${ru ? 'Показаны результаты по запросу:' : 'Showing results for:'}</span> <b>${escapeHtml(data.correctedQuery)}</b>`;
+        corrBanner.classList.remove('hidden');
+      }
+
       state.searchResults = data.tracks;
+      searchOffset = data.tracks.length;
+      searchHasMore = Boolean(data.hasMore);
+      if (loadMoreWrap) loadMoreWrap.classList.toggle('hidden', !searchHasMore);
+      if (btnSearchLoadMore) btnSearchLoadMore.textContent = localStorage.getItem('muriel_ui_lang') === 'ru' ? 'Показать ещё (+20)' : 'Show more (+20)';
 
       requestAnimationFrame(() => {
         if (el.searchTracksList) renderTracks(el.searchTracksList, data.tracks, 'search');
       });
 
       const showArtists = localStorage.getItem('muriel_search_artists') !== '0';
-      const trimmedQuery = query.trim();
-      if (showArtists && trimmedQuery.length >= 3) {
-        fetchArtistCardForSearch(trimmedQuery, searchToken, data.tracks);
+      const artistLookupName = (data.correctedQuery && data.correctedQuery.trim()) ? data.correctedQuery.trim() : trimmedQuery;
+      if (showArtists && artistLookupName.length >= 3) {
+        fetchArtistCardForSearch(artistLookupName, searchToken, data.tracks);
       }
     } catch (err) {
       if (state.searchToken !== searchToken) return;
@@ -7978,6 +8237,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       // [E] before the artist (Settings > Tracks > Show explicit tag hides it)
       const explicitTag = window.MurielLibrary && window.MurielLibrary.isTrackExplicit(track) ? '<span class="explicit-badge" title="Explicit">E</span>' : '';
       const artistSpan = showArtist ? `<span class="track-row-artist" title="view artist profile" data-i18n-attr="title">${escapeHtml(track.artist || 'unknown artist')}</span>` : '';
+      const playsCacheKey = `${String(track.artist || '').toLowerCase()}::${String(track.title || '').toLowerCase()}`;
+      const cachedPlayText = (window._noctraPlayCountCache && window._noctraPlayCountCache.get(playsCacheKey)) || '';
+      const playsText = track.playsText || track.listenersText || cachedPlayText || (track.plays > 0 ? compactCount(track.plays) : '');
 
       row.innerHTML = `
       <span class="track-row-index">${(isAlbum && track.no) ? track.no : (idx + 1)}</span>
@@ -7986,6 +8248,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       <span class="track-row-title">${escapeHtml(track.title || 'untitled')}</span>
       ${explicitTag ? `<span class="track-row-artist-wrap">${explicitTag}${artistSpan}</span>` : artistSpan}
       </div>
+      <span class="track-row-plays${playsText ? '' : ' is-empty'}" data-plays-key="${escapeHtml(playsCacheKey)}">${playsText ? `▶ ${escapeHtml(playsText)}` : ''}</span>
       <span class="track-row-duration">${formatDuration(track.duration)}</span>
       <div class="track-row-actions">
       <button class="btn-icon-pill btn-row-fav" title="favorite" data-i18n-attr="title">
@@ -8326,6 +8589,50 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.addEventListener('resize', closeTrackContextMenu);
   document.addEventListener('scroll', closeTrackContextMenu, true);
 
+  // ---- Lazy Batch Play-Count Enrichment for Favorites, Playlists & Albums ----
+  const playCountCache = new Map();
+  window._noctraPlayCountCache = playCountCache;
+  let playBatchSeq = 0;
+  async function enrichRowsPlayCounts(container, tracks) {
+    if (!container || !Array.isArray(tracks) || !tracks.length || !state.serverPort || !navigator.onLine) return;
+    const seq = ++playBatchSeq;
+    const toAsk = [];
+    const seen = new Set();
+    for (const t of tracks.slice(0, 24)) {
+      if (!t || !t.title || t.platform === 'local') continue;
+      if (t.playsText || t.listenersText) continue;
+      const key = `${String(t.artist || '').toLowerCase()}::${String(t.title || '').toLowerCase()}`;
+      if (playCountCache.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      toAsk.push({ key, id: t.id || '', title: t.title, artist: t.artist || '' });
+      if (toAsk.length >= 16) break;
+    }
+    if (!toAsk.length) return;
+    try {
+      const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/tracks/plays`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tracks: toAsk })
+      });
+      const data = await res.json();
+      if (!data || !data.success || !data.plays || !container.isConnected) return;
+      for (const item of toAsk) {
+        const found = data.plays[item.key];
+        const label = (found && found.playsText) ? found.playsText : '';
+        playCountCache.set(item.key, label);
+      }
+      if (seq !== playBatchSeq && !container.isConnected) return;
+      container.querySelectorAll('.track-row-plays[data-plays-key]').forEach((elPlay) => {
+        const k = elPlay.dataset.playsKey;
+        const val = playCountCache.get(k);
+        if (val) {
+          elPlay.textContent = `▶ ${val}`;
+          elPlay.classList.remove('is-empty');
+        }
+      });
+    } catch (_) {}
+  }
+
   function renderTracks(container, tracks, context = 'search') {
     if (!container) return;
     
@@ -8390,6 +8697,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     appendChunk();
 
+    if (context === 'favorites' || context === 'playlist' || context === 'artist' || context === 'search') {
+      const needPlays = tracks.slice(0, 24).some(t => t && !t.playsText && !t.listenersText && t.platform !== 'local');
+      if (needPlays) enrichRowsPlayCounts(container, tracks);
+    }
+
     if (scrollParent && rendered < tracks.length) {
       container._vScrollHandler = () => {
         if (appending || rendered >= tracks.length) return;
@@ -8451,7 +8763,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   let artistTracksExpanded = false;
 
   function setArtistTab(tab, animate = true) {
-    ['tracks', 'albums'].forEach((t) => {
+    ['tracks', 'albums', 'discography'].forEach((t) => {
       const btn = document.getElementById(`artist-tab-${t}`);
       const pane = document.getElementById(`artist-pane-${t}`);
       const on = t === tab;
@@ -8462,10 +8774,35 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (on && animate) { pane.style.animation = 'none'; void pane.offsetWidth; pane.style.animation = ''; }
     });
   }
-  ['tracks', 'albums'].forEach((t) => {
+  ['tracks', 'albums', 'discography'].forEach((t) => {
     const btn = document.getElementById(`artist-tab-${t}`);
     if (btn) btn.addEventListener('click', () => setArtistTab(t));
   });
+
+  function renderArtistDiscography(artist) {
+    const tabs = document.getElementById('artist-horiz-tabs');
+    const grid = document.getElementById('artist-discography-grid');
+    const countEl = document.getElementById('artist-discography-count');
+    if (!grid) return;
+    const ru = localStorage.getItem('muriel_ui_lang') === 'ru';
+    const rawList = Array.isArray(artist && artist.discography) && artist.discography.length
+      ? artist.discography
+      : (Array.isArray(artist && artist.albums) ? artist.albums : []);
+    if (!rawList.length) {
+      grid.innerHTML = `<div class="empty-hint">${ru ? 'Релизы не найдены' : 'No releases found'}</div>`;
+      if (countEl) countEl.textContent = '';
+      return;
+    }
+    const typeLabel = (a) => {
+      const rt = String(a.recordType || '').toLowerCase();
+      if (rt === 'single' || (a.trackCount || 0) === 1) return ru ? 'Сингл' : 'Single';
+      if (rt === 'ep' || ((a.trackCount || 0) >= 2 && (a.trackCount || 0) <= 6)) return 'EP';
+      return ru ? 'Альбом' : 'Album';
+    };
+    renderAlbumCards(grid, rawList, (a) => [typeLabel(a), a.year || ''].filter(Boolean).join(' · '));
+    if (countEl) countEl.textContent = ru ? `${rawList.length} релиз.` : `${rawList.length} releases`;
+    if (tabs) tabs.style.display = '';
+  }
 
   // album cards for the artist page and the Albums tab
   function renderAlbumCards(container, albums, subOf) {
@@ -8624,7 +8961,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   function setArtistFans(artist) {
     const line = el.artistFansLine;
     if (!line) return;
-    const text = (artist && (artist.fansText || (artist.fans > 0 ? `${compactCount(artist.fans)} fans` : ''))) || '';
+    const text = (artist && (artist.monthlyListeners || artist.fansText || (artist.fans > 0 ? `${compactCount(artist.fans)} listeners` : ''))) || '';
     line.textContent = text;
     line.style.display = text ? '' : 'none';
   }
@@ -8772,6 +9109,19 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (el.artistVerifiedBadge) el.artistVerifiedBadge.classList.toggle('hidden', !artist.isVerified);
       setArtistFans(artist);
       setArtistHero(artist.banner || '', artist.avatar || '', run);
+
+      // Render aggregated multi-source Albums & full Discography tab
+      if (Array.isArray(artist.albums) && artist.albums.length) {
+        const albGrid = document.getElementById('artist-albums-grid');
+        const albCount = document.getElementById('artist-albums-count');
+        const tabs = document.getElementById('artist-horiz-tabs');
+        if (albGrid) {
+          renderAlbumCards(albGrid, artist.albums, (a) => a.year || '');
+          if (albCount) albCount.textContent = `${artist.albums.length} album${artist.albums.length === 1 ? '' : 's'}`;
+          if (tabs) tabs.style.display = '';
+        }
+      }
+      renderArtistDiscography(artist);
 
       const tracks = artist.tracks || [];
       if (el.artistTracksCount) el.artistTracksCount.textContent = tracks.length ? `${tracks.length} songs` : '';
@@ -10199,11 +10549,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     requestAnimationFrame(() => {
       document.querySelectorAll('.no-enter-anim').forEach(c => c.classList.remove('no-enter-anim'));
-      [el.viewDiscover, el.viewFavorites, el.viewAlbums, document.getElementById('view-artists'), el.viewLocal, el.viewHistory, el.viewQueue, el.viewPlaylistDetail, el.viewAlbum, el.viewArtist, el.viewSettings].forEach(v => {
+      [el.viewDiscover, el.viewFavorites, el.viewAlbums, document.getElementById('view-artists'), document.getElementById('view-releases'), el.viewLocal, el.viewHistory, el.viewQueue, el.viewPlaylistDetail, el.viewAlbum, el.viewArtist, el.viewSettings].forEach(v => {
         if (v) v.classList.remove('active');
       });
 
-        [el.navDiscover, el.navFavorites, el.navAlbums, document.getElementById('nav-artists'), el.navLocal, el.navHistory, el.navQueue, el.navSettings].forEach(n => {
+        [el.navDiscover, el.navFavorites, el.navAlbums, document.getElementById('nav-artists'), document.getElementById('nav-releases'), el.navLocal, el.navHistory, el.navQueue, el.navSettings].forEach(n => {
           if (n) n.classList.remove('active');
         });
 
@@ -10226,6 +10576,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (v) v.classList.add('active');
             if (n) n.classList.add('active');
             renderArtistsTab();
+          } else if (viewName === 'releases') {
+            const v = document.getElementById('view-releases');
+            const n = document.getElementById('nav-releases');
+            if (v) v.classList.add('active');
+            if (n) n.classList.add('active');
+            if (typeof renderNewReleasesView === 'function') renderNewReleasesView(false);
           } else if (viewName === 'local') {
             if (el.viewLocal) el.viewLocal.classList.add('active');
             if (el.navLocal) el.navLocal.classList.add('active');
@@ -18392,25 +18748,58 @@ document.addEventListener('DOMContentLoaded', async () => {
       showToast(`Couldn't play ${a.name}`, 'error');
     }
   }
+  const NEW_RELEASES_CACHE_KEY = 'noctra_new_releases_cache_v1';
+  let newReleasesList = (() => {
+    try {
+      const c = JSON.parse(localStorage.getItem(NEW_RELEASES_CACHE_KEY) || 'null');
+      return (c && Array.isArray(c.items)) ? c.items : [];
+    } catch (_) { return []; }
+  })();
+  let newReleasesLoadedOnce = false;
+  let newReleasesFetching = false;
+  let activeReleasesFilter = 'all';
+
+  function hasFreshReleaseForArtist(artistName) {
+    const low = String(artistName || '').trim().toLowerCase();
+    if (!low || !newReleasesList.length) return false;
+    const cutoff = Date.now() - 21 * 86400 * 1000;
+    return newReleasesList.some(r => r && String(r.artist || '').trim().toLowerCase() === low && (Number(r.releaseTs) || 0) >= cutoff);
+  }
+
   function followedArtistCard(a) {
     const card = document.createElement('div');
-    card.className = 'fav-artist-card';
+    card.className = 'fav-artist-card fav-artist-card-v2';
+    const ru = localStorage.getItem('muriel_ui_lang') === 'ru';
     const plays = artistPlays(a.name);
-    const badge = plays > 0 ? (plays === 1 ? Tf('{0} play', compactCount(plays)) : Tf('{0} plays', compactCount(plays))) : (a.fans > 0 ? Tf('{0} fans', compactCount(a.fans)) : '');
+    const hasFresh = hasFreshReleaseForArtist(a.name);
+    const statLabel = a.fans > 0
+      ? (compactCount(a.fans) + (ru ? ' слушателей' : ' listeners'))
+      : (plays > 0 ? (compactCount(plays) + (ru ? ' просл.' : ' plays')) : (ru ? 'Исполнитель' : 'Artist'));
     card.innerHTML = `
-      <div class="fav-artist-circle">
-        ${a.avatar ? `<img class="fav-artist-img" loading="lazy" decoding="async" alt="" src="${escapeHtml(a.avatar)}" onerror="this.style.visibility='hidden'">` : '<svg class="fav-artist-placeholder" width="48" height="48" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>'}
-        ${badge ? `<div class="fav-artist-plays"><svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg><span>${escapeHtml(badge)}</span></div>` : ''}
-        <div class="fav-artist-hover">
-          <button type="button" class="fav-artist-action-btn primary btn-play-fav" title="${escapeHtml(Tf('Play {0}', a.name))}"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>${escapeHtml(T('Play'))}</span></button>
-          <button type="button" class="fav-artist-action-btn btn-view-fav" title="${escapeHtml(Tf('Open {0}', a.name))}">${escapeHtml(T('Profile'))}</button>
+      ${hasFresh ? `<span class="fav-artist-fresh-pill">${ru ? '• НОВЫЙ РЕЛИЗ' : '• NEW RELEASE'}</span>` : ''}
+      <button type="button" class="fav-artist-star-btn" title="${ru ? 'Убрать из избранных' : 'Unfollow'}" aria-label="Unfollow">★</button>
+      <div class="fav-artist-ring">
+        <div class="fav-artist-circle">
+          ${a.avatar ? `<img class="fav-artist-img" loading="lazy" decoding="async" alt="" src="${escapeHtml(a.avatar)}" onerror="this.style.visibility='hidden'">` : '<svg class="fav-artist-placeholder" width="44" height="44" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>'}
+          <button type="button" class="fav-artist-play-fab btn-play-fav" title="${escapeHtml(Tf('Play {0}', a.name))}" aria-label="Play"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg></button>
         </div>
       </div>
-      <div class="fav-artist-name" title="${escapeHtml(a.name)}">${escapeHtml(a.name)}</div>`;
+      <div class="fav-artist-name" title="${escapeHtml(a.name)}">${escapeHtml(a.name)} <span class="fav-artist-name-star">★</span></div>
+      <div class="fav-artist-stat">${escapeHtml(statLabel)}</div>`;
+    if (a.avatar && typeof getCoverDominantColors === 'function') {
+      getCoverDominantColors(a.avatar).then(([dom]) => {
+        if (dom && card.isConnected) card.style.setProperty('--artist-ring-color', dom);
+      }).catch(() => {});
+    }
     const open = () => openArtistProfile(a.name, { id: a.id || '' });
-    card.querySelector('.btn-play-fav').addEventListener('click', (e) => { e.stopPropagation(); playFollowedArtist(a); });
-    card.querySelector('.btn-view-fav').addEventListener('click', (e) => { e.stopPropagation(); open(); });
-    card.addEventListener('click', (e) => { if (!e.target.closest('.fav-artist-action-btn')) open(); });
+    card.querySelector('.btn-play-fav')?.addEventListener('click', (e) => { e.stopPropagation(); playFollowedArtist(a); });
+    card.querySelector('.fav-artist-star-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const r = Lib.toggleFollowArtist(getFollowedArtists(), a);
+      setFollowedArtists(r.list);
+      showToast(ru ? `Отписка от ${a.name}` : `Unfollowed ${a.name}`, 'info');
+    });
+    card.addEventListener('click', (e) => { if (!e.target.closest('button')) open(); });
     return card;
   }
   // followed before their page was opened (or on another device): their picture, once per session
@@ -18486,7 +18875,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   const btnShowArtists = document.getElementById('btn-show-artists');
   function applyShowArtists() {
-    const show = localStorage.getItem('muriel_show_artists') === '1';
+    const show = localStorage.getItem('muriel_show_artists') !== '0';
     document.body.classList.toggle('hide-artists-tab', !show);
     const nav = document.getElementById('nav-artists');
     if (nav) nav.classList.toggle('nav-collapsed', !show);
@@ -18498,18 +18887,265 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   if (btnShowArtists) {
     btnShowArtists.addEventListener('click', () => {
-      localStorage.setItem('muriel_show_artists', localStorage.getItem('muriel_show_artists') === '1' ? '0' : '1');
+      localStorage.setItem('muriel_show_artists', localStorage.getItem('muriel_show_artists') === '0' ? '1' : '0');
       applyShowArtists();
     });
   }
   applyShowArtists();
+
+  // ---- New Releases (Home Row + Dedicated View, max 6 months) ----
+  function updateReleasesBadge() {
+    const badge = document.getElementById('releases-count');
+    if (!badge) return;
+    const weekAgo = Date.now() - 14 * 86400 * 1000;
+    const freshCnt = newReleasesList.filter(r => (Number(r.releaseTs) || 0) >= weekAgo).length;
+    badge.textContent = String(freshCnt);
+    badge.classList.toggle('hidden', freshCnt <= 0);
+  }
+
+  function formatRelDateGroup(iso) {
+    if (!iso) return '';
+    const ru = localStorage.getItem('muriel_ui_lang') === 'ru';
+    const d = new Date(String(iso).slice(0, 10) + 'T00:00:00');
+    if (isNaN(d.getTime())) return String(iso);
+    const diffDays = Math.floor((Date.now() - d.getTime()) / 86400000);
+    const datePart = d.toLocaleDateString(ru ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'long' });
+    if (diffDays <= 0) return (ru ? 'СЕГОДНЯ · ' : 'TODAY · ') + datePart.toUpperCase();
+    if (diffDays === 1) return (ru ? 'ВЧЕРА · ' : 'YESTERDAY · ') + datePart.toUpperCase();
+    return d.toLocaleDateString(ru ? 'ru-RU' : 'en-US', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).toUpperCase();
+  }
+
+  function formatRelAge(iso) {
+    if (!iso) return '';
+    const ru = localStorage.getItem('muriel_ui_lang') === 'ru';
+    const d = new Date(String(iso).slice(0, 10) + 'T00:00:00');
+    if (isNaN(d.getTime())) return String(iso);
+    const days = Math.max(0, Math.floor((Date.now() - d.getTime()) / 86400000));
+    if (days === 0) return ru ? 'Вышел сегодня' : 'Out today';
+    if (days === 1) return ru ? 'Вчера' : 'Yesterday';
+    if (days < 7) return ru ? `${days} дн. назад` : `${days}d ago`;
+    return d.toLocaleDateString(ru ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  function releaseTypeLabel(r) {
+    const ru = localStorage.getItem('muriel_ui_lang') === 'ru';
+    const t = String(r.type || r.recordType || '').toLowerCase();
+    const tc = Number(r.trackCount) || 0;
+    const base = t === 'single' ? (ru ? 'Сингл' : 'Single') : t === 'ep' ? 'EP' : (ru ? 'Альбом' : 'Album');
+    if (tc > 1) return `${base} · ${tc} ${ru ? 'тр.' : 'tracks'}`;
+    return base;
+  }
+
+  function openReleaseItem(r) {
+    if (!r) return;
+    openAlbum({
+      id: r.id,
+      title: r.title,
+      artist: r.artist,
+      artistAvatar: r.artistAvatar || '',
+      cover: r.cover || '',
+      year: r.year || '',
+      releaseDate: r.releaseDate || '',
+      trackCount: r.trackCount || 0,
+      recordType: r.type || r.recordType || 'album',
+      source: r.source || 'deezer'
+    });
+  }
+
+  function renderHomeNewReleases() {
+    const sec = document.getElementById('sp-releases-sec');
+    const row = document.getElementById('sp-releases');
+    if (!sec || !row) return;
+    const followed = getFollowedArtists().filter(a => a && a.name);
+    if (!followed.length || !newReleasesList.length) {
+      sec.hidden = true;
+      return;
+    }
+    sec.hidden = false;
+    row.innerHTML = '';
+    newReleasesList.slice(0, 12).forEach((r) => {
+      const card = document.createElement('div');
+      card.className = 'sp-card sp-release-card';
+      card.setAttribute('role', 'button');
+      card.tabIndex = 0;
+      card.innerHTML = `
+        <div class="sp-card-art">
+          <img src="${escapeHtml(r.cover || '')}" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">
+          <span class="sp-release-age-pill">${escapeHtml(formatRelAge(r.releaseDate))}</span>
+        </div>
+        <div class="sp-card-title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</div>
+        <div class="sp-card-sub">${escapeHtml(r.artist)} · ${escapeHtml(releaseTypeLabel(r))}</div>`;
+      card.addEventListener('click', () => openReleaseItem(r));
+      row.appendChild(card);
+    });
+    finishRow(row);
+  }
+
+  function renderNewReleasesDOM() {
+    const hotEl = document.getElementById('releases-hot-section');
+    const feedEl = document.getElementById('releases-feed-list');
+    if (!feedEl) return;
+    const ru = localStorage.getItem('muriel_ui_lang') === 'ru';
+    const followed = getFollowedArtists().filter(a => a && a.name);
+    if (!followed.length) {
+      if (hotEl) { hotEl.innerHTML = ''; hotEl.classList.add('hidden'); }
+      feedEl.innerHTML = `<div class="empty-hint">${ru ? 'Подпишитесь на любимых исполнителей, чтобы видеть их новые релизы за последние 6 месяцев.' : 'Follow your favorite artists to track their new releases from the last 6 months.'}</div>`;
+      return;
+    }
+    if (newReleasesFetching && !newReleasesList.length) {
+      feedEl.innerHTML = `<div class="m3-loader-container" style="display:flex;justify-content:center;padding:48px 0;"><svg class="g-spinner" viewBox="0 0 48 48"><circle cx="24" cy="24" r="20"/></svg></div>`;
+      return;
+    }
+    const now = Date.now();
+    const filtered = newReleasesList.filter((r) => {
+      const t = String(r.type || '').toLowerCase();
+      if (activeReleasesFilter === 'album') return t === 'album';
+      if (activeReleasesFilter === 'single') return t === 'single';
+      if (activeReleasesFilter === 'ep') return t === 'ep';
+      if (activeReleasesFilter === 'week') return (now - (Number(r.releaseTs) || 0)) <= 7 * 86400 * 1000;
+      if (activeReleasesFilter === 'month') return (now - (Number(r.releaseTs) || 0)) <= 31 * 86400 * 1000;
+      return true;
+    });
+
+    if (!filtered.length) {
+      if (hotEl) { hotEl.innerHTML = ''; hotEl.classList.add('hidden'); }
+      feedEl.innerHTML = `<div class="empty-hint">${ru ? 'Новых релизов нет' : 'No new releases yet'}</div>`;
+      return;
+    }
+
+    if (hotEl) {
+      const hotItems = filtered.slice(0, 3);
+      hotEl.classList.remove('hidden');
+      hotEl.innerHTML = `<div class="releases-section-kicker">${ru ? 'ГОРЯЧИЕ НОВИНКИ' : 'HOT RELEASES'}</div><div class="releases-hot-grid"></div>`;
+      const hGrid = hotEl.querySelector('.releases-hot-grid');
+      hotItems.forEach((r) => {
+        const c = document.createElement('div');
+        c.className = 'release-hot-card';
+        c.innerHTML = `
+          <img class="release-hot-cover" src="${escapeHtml(r.cover || '')}" alt="" loading="lazy">
+          <div class="release-hot-info">
+            <span class="release-hot-artist">${escapeHtml(r.artist)}</span>
+            <strong class="release-hot-title">${escapeHtml(r.title)}</strong>
+            <span class="release-hot-pill">${escapeHtml(formatRelAge(r.releaseDate))}</span>
+          </div>`;
+        c.addEventListener('click', () => openReleaseItem(r));
+        hGrid.appendChild(c);
+      });
+    }
+
+    const groups = new Map();
+    filtered.forEach((r) => {
+      const k = r.releaseDate || 'unknown';
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(r);
+    });
+
+    feedEl.innerHTML = '';
+    for (const [dateKey, items] of groups.entries()) {
+      const groupWrap = document.createElement('div');
+      groupWrap.className = 'releases-date-group';
+      groupWrap.innerHTML = `<div class="releases-date-heading">${escapeHtml(formatRelDateGroup(dateKey))}</div>`;
+      items.forEach((r) => {
+        const row = document.createElement('div');
+        row.className = 'release-feed-row';
+        row.innerHTML = `
+          <div class="release-row-artist">
+            ${r.artistAvatar ? `<img class="release-artist-av" src="${escapeHtml(r.artistAvatar)}" alt="" loading="lazy">` : '<span class="release-artist-av"></span>'}
+            <div class="release-artist-meta">
+              <strong class="release-artist-name">${escapeHtml(r.artist)}</strong>
+              <span class="release-artist-sub">${ru ? '★ Избранный' : '★ Followed'}</span>
+            </div>
+          </div>
+          <div class="release-row-work">
+            <img class="release-work-cover" src="${escapeHtml(r.cover || '')}" alt="" loading="lazy">
+            <div class="release-work-meta">
+              <strong class="release-work-title">${escapeHtml(r.title)}</strong>
+              <span class="release-work-type">${escapeHtml(releaseTypeLabel(r))}</span>
+            </div>
+          </div>
+          <div class="release-row-date">${escapeHtml(formatRelAge(r.releaseDate))}</div>`;
+        row.querySelector('.release-row-artist')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openArtistProfile(r.artist);
+        });
+        row.addEventListener('click', () => openReleaseItem(r));
+        groupWrap.appendChild(row);
+      });
+      feedEl.appendChild(groupWrap);
+    }
+  }
+
+  async function loadNewReleases(forceRefresh = false) {
+    if (newReleasesFetching || !state.serverPort || !navigator.onLine) {
+      renderHomeNewReleases();
+      if (state.currentView === 'releases') renderNewReleasesDOM();
+      return;
+    }
+    const followed = getFollowedArtists().filter(a => a && a.name);
+    if (!followed.length) {
+      newReleasesList = [];
+      newReleasesLoadedOnce = true;
+      updateReleasesBadge();
+      renderHomeNewReleases();
+      if (state.currentView === 'releases') renderNewReleasesDOM();
+      return;
+    }
+    if (!forceRefresh && newReleasesLoadedOnce) {
+      renderHomeNewReleases();
+      if (state.currentView === 'releases') renderNewReleasesDOM();
+      return;
+    }
+    newReleasesFetching = true;
+    if (state.currentView === 'releases') renderNewReleasesDOM();
+    try {
+      const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/new-releases`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ artists: followed, forceRefresh })
+      });
+      const data = await res.json();
+      if (data && data.success && Array.isArray(data.releases)) {
+        newReleasesList = data.releases;
+        try { localStorage.setItem(NEW_RELEASES_CACHE_KEY, JSON.stringify({ ts: Date.now(), items: newReleasesList })); } catch (_) {}
+      }
+    } catch (_) {
+    } finally {
+      newReleasesFetching = false;
+      newReleasesLoadedOnce = true;
+      updateReleasesBadge();
+      renderHomeNewReleases();
+      renderFollowedArtists();
+      if (state.currentView === 'releases') renderNewReleasesDOM();
+    }
+  }
+
+  function renderNewReleasesView(force = false) {
+    renderNewReleasesDOM();
+    if (force || !newReleasesLoadedOnce) loadNewReleases(force);
+  }
+
+  document.getElementById('nav-releases')?.addEventListener('click', () => switchView('releases'));
+  document.getElementById('btn-home-releases-all')?.addEventListener('click', () => switchView('releases'));
+  document.getElementById('btn-artists-open-releases')?.addEventListener('click', () => switchView('releases'));
+  document.getElementById('btn-refresh-releases')?.addEventListener('click', () => loadNewReleases(true));
+  document.querySelectorAll('#releases-filter-chips .chip-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeReleasesFilter = btn.dataset.relFilter || 'all';
+      document.querySelectorAll('#releases-filter-chips .chip-btn').forEach(b => b.classList.toggle('active', b === btn));
+      renderNewReleasesDOM();
+    });
+  });
 
   function renderSpotifyHome() {
     if (!spHomeReady || !isSpotifyHome()) return;
     renderQuickAccess();
     renderMadeForYou();
     renderTrending();
+    renderHomeNewReleases();
     renderFollowedArtists();
+    if (!newReleasesLoadedOnce && state.serverPort) {
+      setTimeout(() => loadNewReleases(false), 1200);
+    }
   }
 
   function applyHomeLayout() {
@@ -21395,6 +22031,11 @@ document.addEventListener('DOMContentLoaded', async () => {
           'muriel_icon_pack', 'muriel_adv_intensity_bg'
         ]);
         if (state.currentView === 'discover' && typeof renderHome === 'function') renderHome();
+        if (state.currentView === 'discover' && isSpotifyHome()) renderSpotifyHome();
+        if (state.currentView === 'releases') renderNewReleasesView(false);
+        if (window.MurielEncore && typeof window.MurielEncore.reload === 'function') window.MurielEncore.reload();
+        if (typeof window.NoctraProfileRefresh === 'function') window.NoctraProfileRefresh();
+        window.dispatchEvent(new Event('noctra:xp'));
       } catch (_) {}
     },
   };

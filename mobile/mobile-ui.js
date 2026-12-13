@@ -1925,13 +1925,20 @@
     const preview = [...unlocked, ...all.filter((x) => !x.done)].slice(0, 6);
     const quests = dailyQuests();
     const body = page.querySelector('.np-scroll');
+    const lvl8AuraOn = tier >= 8 && localStorage.getItem('noctra_lvl8_aura') === '1';
+    const lvl8TitleOn = tier >= 8 && localStorage.getItem('noctra_lvl8_title') === '1';
+    if (d.xp >= 7000 && !localStorage.getItem('noctra_lvl8_celebrated_v1') && window.NoctraLevel8) {
+      try { localStorage.setItem('noctra_lvl8_celebrated_v1', '1'); } catch (_) {}
+      setTimeout(() => { try { window.NoctraLevel8.open(); } catch (_) {} }, 350);
+    }
     body.innerHTML = `
       <div class="np-banner">
         <div class="np-identity">
-          <div class="np-avatar-wrap"><div class="np-avatar" style="background:${av.color}">${av.initial}</div><span class="np-level">LVL ${tier}</span><img class="np-rank" src="assets/profile/ranks/transparent/${Math.max(1, Math.min(8, tier))}.png" alt=""></div>
-          <div><h1>${escapeHtml(d.me.name || 'Noctra')}</h1><p>${d.plays} ${ru ? plural(d.plays, 'прослушивание', 'прослушивания', 'прослушиваний') : plural(d.plays, 'play', 'plays', 'plays')} · ${d.artists} ${ru ? plural(d.artists, 'артист', 'артиста', 'артистов') : plural(d.artists, 'artist', 'artists', 'artists')} · ${d.streak} ${ru ? plural(d.streak, 'день', 'дня', 'дней') : plural(d.streak, 'day', 'days', 'days')}</p></div>
+          <div class="np-avatar-wrap"><div class="np-avatar${lvl8AuraOn ? ' lvl8-aura-active' : ''}" style="background:${av.color}">${av.initial}</div><span class="np-level">LVL ${tier}</span><img class="np-rank" src="assets/profile/ranks/transparent/${Math.max(1, Math.min(8, tier))}.png" alt=""></div>
+          <div><h1>${escapeHtml(d.me.name || 'Noctra')}</h1>${lvl8TitleOn ? '<div class="np-lvl8-title-pill">✦ АБСОЛЮТ • LVL 8</div>' : ''}<p>${d.plays} ${ru ? plural(d.plays, 'прослушивание', 'прослушивания', 'прослушиваний') : plural(d.plays, 'play', 'plays', 'plays')} · ${d.artists} ${ru ? plural(d.artists, 'артист', 'артиста', 'артистов') : plural(d.artists, 'artist', 'artists', 'artists')} · ${d.streak} ${ru ? plural(d.streak, 'день', 'дня', 'дней') : plural(d.streak, 'day', 'days', 'days')}</p></div>
         </div>
         <div class="np-xp"><div class="np-xp-row"><span>${ru ? 'Уровень' : 'Level'} ${tier}</span><span>${xpText}</span></div><div class="np-xp-track"><div class="np-xp-fill" style="width:${pct(xpPct)}"></div></div></div>
+        ${tier >= 8 ? `<button type="button" class="np-lvl8-ceremony-btn" id="np-open-lvl8">✦ ${ru ? 'Церемония 8 уровня • Награды' : 'Level 8 Ceremony • Rewards'}</button>` : ''}
       </div>
       <div class="np-stats">
         <div class="np-stat"><span class="np-stat-ico">${ICON_PLAY}</span><b>${d.plays}</b></div>
@@ -1951,7 +1958,7 @@
       <div class="np-ach-head"><h2 class="np-section-title">${ru ? 'Достижения' : 'Achievements'}</h2><span class="np-ach-count">${unlocked.length}/${all.length}</span></div>
       <div class="np-achievements">${preview.map((x) => achCard(x, ru, true)).join('')}</div>
       <button type="button" class="np-showall" id="np-show-all-ach">${ru ? 'Показать все' : 'Show all'} · ${all.length}</button>
-      <div class="np-actions-row"><button type="button" class="np-switch" id="np-edit-profile">${ru ? 'Редактировать профиль' : 'Edit profile'}</button><button type="button" class="np-switch" id="np-switch-profile">${ru ? 'Сменить профиль' : 'Switch profile'}</button></div>`;
+      <div class="np-actions-row"><button type="button" class="np-switch" id="np-open-rewind">✦ ${ru ? 'Итоги года' : 'Year Rewind'}</button><button type="button" class="np-switch" id="np-edit-profile">${ru ? 'Редактировать профиль' : 'Edit profile'}</button><button type="button" class="np-switch" id="np-switch-profile">${ru ? 'Сменить профиль' : 'Switch profile'}</button></div>`;
     const openProfiles = () => {
       close();
       const nav = document.getElementById('nav-settings');
@@ -1962,6 +1969,13 @@
       }, 220);
     };
     body.querySelector('#np-switch-profile').addEventListener('click', openProfiles);
+    body.querySelector('#np-open-rewind')?.addEventListener('click', () => {
+      close();
+      if (window.NoctraRewind && typeof window.NoctraRewind.open === 'function') window.NoctraRewind.open();
+    });
+    body.querySelector('#np-open-lvl8')?.addEventListener('click', () => {
+      if (window.NoctraLevel8 && typeof window.NoctraLevel8.open === 'function') window.NoctraLevel8.open();
+    });
     body.querySelector('#np-show-all-ach').addEventListener('click', () => showAllAchievements(all));
     body.querySelectorAll('.np-quest-claim').forEach((btn) => btn.addEventListener('click', () => {
       try {

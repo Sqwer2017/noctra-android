@@ -83,6 +83,7 @@
   const IGNORED_PREFIXES = [
     'noctra_sync_',
     'noctra_gdrive_',
+    'noctra_supabase_',
     'riff_gdrive_',
     'muriel_gdrive_',
     'muriel_secret_',
@@ -292,6 +293,18 @@
     }
   }
 
+  const dirtyListeners = new Set();
+  function emitDirty(key) {
+    dirtyListeners.forEach((fn) => {
+      try { fn(key); } catch (_) {}
+    });
+  }
+  function onDirty(fn) {
+    if (typeof fn !== 'function') return () => {};
+    dirtyListeners.add(fn);
+    return () => dirtyListeners.delete(fn);
+  }
+
   function installStorageHooks() {
     if (typeof Storage === 'undefined' || root.__noctraSyncStorageHooked) return;
     root.__noctraSyncStorageHooked = true;
@@ -320,6 +333,7 @@
           try { recordDeletionTombstones(k, prevVal, nextVal, now); } catch (_) {}
         }
         persistMetaSoon();
+        emitDirty(k);
       }
       return res;
     };
@@ -341,6 +355,7 @@
           meta.dirtyAt = now;
         }
         persistMetaSoon();
+        emitDirty(k);
       }
       return res;
     };
@@ -642,34 +657,200 @@
     return out;
   }
 
+  function mergeNumericMapMax(a, b) {
+    const out = {};
+    const mA = (a && typeof a === 'object') ? a : {};
+    const mB = (b && typeof b === 'object') ? b : {};
+    for (const k of new Set([...Object.keys(mA), ...Object.keys(mB)])) {
+      const vA = Number(mA[k]) || 0;
+      const vB = Number(mB[k]) || 0;
+      const best = Math.max(vA, vB);
+      if (best > 0) out[k] = best;
+    }
+    return out;
+  }
+
   function mergeProfileStats(localObj, cloudObj) {
     if (!localObj || typeof localObj !== 'object') return cloudObj;
     if (!cloudObj || typeof cloudObj !== 'object') return localObj;
     const out = Object.assign({}, cloudObj, localObj);
-    out.xp = Math.max(Number(localObj.xp) || 0, Number(cloudObj.xp) || 0);
-    out.level = Math.max(Number(localObj.level) || 0, Number(cloudObj.level) || 0);
-    out.totalTracks = Math.max(Number(localObj.totalTracks) || 0, Number(cloudObj.totalTracks) || 0);
-    out.totalMinutes = Math.max(Number(localObj.totalMinutes) || 0, Number(cloudObj.totalMinutes) || 0);
 
-    const lDays = (localObj.tracksByDay && typeof localObj.tracksByDay === 'object') ? localObj.tracksByDay : {};
-    const cDays = (cloudObj.tracksByDay && typeof cloudObj.tracksByDay === 'object') ? cloudObj.tracksByDay : {};
-    if (Object.keys(lDays).length || Object.keys(cDays).length) {
-      const mergedDays = {};
-      for (const d of new Set([...Object.keys(lDays), ...Object.keys(cDays)])) {
-        mergedDays[d] = Math.max(Number(lDays[d]) || 0, Number(cDays[d]) || 0);
-      }
-      out.tracksByDay = mergedDays;
+    // Legacy top-level fields (mobile compatibility)
+    if (localObj.xp != null || cloudObj.xp != null) {
+      out.xp = Math.max(Number(localObj.xp) || 0, Number(cloudObj.xp) || 0);
     }
-
+    if (localObj.level != null || cloudObj.level != null) {
+      out.level = Math.max(Number(localObj.level) || 0, Number(cloudObj.level) || 0);
+    }
+    if (localObj.totalTracks != null || cloudObj.totalTracks != null) {
+      out.totalTracks = Math.max(Number(localObj.totalTracks) || 0, Number(cloudObj.totalTracks) || 0);
+    }
+    if (localObj.totalMinutes != null || cloudObj.totalMinutes != null) {
+      out.totalMinutes = Math.max(Number(localObj.totalMinutes) || 0, Number(cloudObj.totalMinutes) || 0);
+    }
+    if ((localObj.tracksByDay && typeof localObj.tracksByDay === 'object') || (cloudObj.tracksByDay && typeof cloudObj.tracksByDay === 'object')) {
+      out.tracksByDay = mergeNumericMapMax(localObj.tracksByDay, cloudObj.tracksByDay);
+    }
     if (Array.isArray(localObj.achievements) || Array.isArray(cloudObj.achievements)) {
       out.achievements = Array.from(new Set([...(localObj.achievements || []), ...(cloudObj.achievements || [])]));
     }
+
+    // Modern riff_profile_v1.progression deep lossless merge!
+    const lp = (localObj.progression && typeof localObj.progression === 'object') ? localObj.progression : null;
+    const cp = (cloudObj.progression && typeof cloudObj.progression === 'object') ? cloudObj.progression : null;
+    if (lp || cp) {
+      const a = lp || {};
+      const b = cp || {};
+      const mergedProg = Object.assign({}, b, a);
+      mergedProg.totalXP = Math.max(Number(a.totalXP) || 0, Number(b.totalXP) || 0);
+      mergedProg.totalSecondsListened = Math.max(Number(a.totalSecondsListened) || 0, Number(b.totalSecondsListened) || 0);
+      mergedProg.totalTracksPlayed = Math.max(Number(a.totalTracksPlayed) || 0, Number(b.totalTracksPlayed) || 0);
+      mergedProg.questsClaimedTotal = Math.max(Number(a.questsClaimedTotal) || 0, Number(b.questsClaimedTotal) || 0);
+      mergedProg.level8Celebrated = Boolean(a.level8Celebrated || b.level8Celebrated);
+
+      mergedProg.historyMap = mergeNumericMapMax(a.historyMap, b.historyMap);
+      mergedProg.tracksByDay = mergeNumericMapMax(a.tracksByDay, b.tracksByDay);
+      mergedProg.favoritesByDay = mergeNumericMapMax(a.favoritesByDay, b.favoritesByDay);
+      mergedProg.favoriteXpTrackIds = Object.assign({}, b.favoriteXpTrackIds || {}, a.favoriteXpTrackIds || {});
+
+      const ca = (a.counters && typeof a.counters === 'object') ? a.counters : {};
+      const cb = (b.counters && typeof b.counters === 'object') ? b.counters : {};
+      mergedProg.counters = Object.assign({}, cb, ca, {
+        nightPlays: Math.max(Number(ca.nightPlays) || 0, Number(cb.nightPlays) || 0),
+        maxSessionSeconds: Math.max(Number(ca.maxSessionSeconds) || 0, Number(cb.maxSessionSeconds) || 0),
+        repeatLoops: Math.max(Number(ca.repeatLoops) || 0, Number(cb.repeatLoops) || 0),
+        shuffleStreak: Math.max(Number(ca.shuffleStreak) || 0, Number(cb.shuffleStreak) || 0),
+        sources: Array.from(new Set([...(Array.isArray(cb.sources) ? cb.sources : []), ...(Array.isArray(ca.sources) ? ca.sources : [])]))
+      });
+
+      const ua = (a.unlocked && typeof a.unlocked === 'object') ? a.unlocked : {};
+      const ub = (b.unlocked && typeof b.unlocked === 'object') ? b.unlocked : {};
+      const mergedUnlocked = {};
+      for (const id of new Set([...Object.keys(ua), ...Object.keys(ub)])) {
+        const tA = Number(ua[id]) || 0;
+        const tB = Number(ub[id]) || 0;
+        mergedUnlocked[id] = (tA && tB) ? Math.min(tA, tB) : (tA || tB || Date.now());
+      }
+      mergedProg.unlocked = mergedUnlocked;
+      mergedProg.seen = Array.from(new Set([...(Array.isArray(b.seen) ? b.seen : []), ...(Array.isArray(a.seen) ? a.seen : [])]));
+      mergedProg.achievementXpGranted = Array.from(new Set([
+        ...(Array.isArray(b.achievementXpGranted) ? b.achievementXpGranted : []),
+        ...(Array.isArray(a.achievementXpGranted) ? a.achievementXpGranted : [])
+      ]));
+
+      const da = (a.daily && typeof a.daily === 'object') ? a.daily : null;
+      const db = (b.daily && typeof b.daily === 'object') ? b.daily : null;
+      if (da && db) {
+        if (da.date === db.date) {
+          const qa = (da.quests && typeof da.quests === 'object') ? da.quests : {};
+          const qb = (db.quests && typeof db.quests === 'object') ? db.quests : {};
+          const mergedQuests = {};
+          for (const qk of new Set([...Object.keys(qa), ...Object.keys(qb)])) {
+            mergedQuests[qk] = { claimed: Boolean((qa[qk] && qa[qk].claimed) || (qb[qk] && qb[qk].claimed)) };
+          }
+          mergedProg.daily = {
+            date: da.date,
+            listenedSeconds: Math.max(Number(da.listenedSeconds) || 0, Number(db.listenedSeconds) || 0),
+            favoritesAdded: Math.max(Number(da.favoritesAdded) || 0, Number(db.favoritesAdded) || 0),
+            completedTracks: Math.max(Number(da.completedTracks) || 0, Number(db.completedTracks) || 0),
+            playlistXpClaimed: Boolean(da.playlistXpClaimed || db.playlistXpClaimed),
+            quests: mergedQuests
+          };
+        } else {
+          mergedProg.daily = String(da.date || '') >= String(db.date || '') ? da : db;
+        }
+      } else {
+        mergedProg.daily = da || db;
+      }
+
+      out.progression = mergedProg;
+    }
+
     return out;
   }
 
   function mergeListensMap(localObj, cloudObj) {
     if (!localObj || typeof localObj !== 'object') return cloudObj;
     if (!cloudObj || typeof cloudObj !== 'object') return localObj;
+
+    // Encore v1 schema: { v: 1, tracks: { k: {...} }, days: { 'YYYY-MM-DD': { k: { k: [plays, secs] }, h: [24] } }, old: {...} }
+    if (localObj.v === 1 || cloudObj.v === 1 || (localObj.days && typeof localObj.days === 'object') || (cloudObj.days && typeof cloudObj.days === 'object')) {
+      const mergedTracks = {};
+      const lt = (localObj.tracks && typeof localObj.tracks === 'object') ? localObj.tracks : {};
+      const ct = (cloudObj.tracks && typeof cloudObj.tracks === 'object') ? cloudObj.tracks : {};
+      for (const k of new Set([...Object.keys(ct), ...Object.keys(lt)])) {
+        if (k === 'imported_history') continue;
+        const a = lt[k];
+        const b = ct[k];
+        if (a && typeof a === 'object' && b && typeof b === 'object') {
+          mergedTracks[k] = Object.assign({}, b, a, {
+            al: a.al || b.al || '',
+            th: a.th || b.th || '',
+            u: a.u || b.u || ''
+          });
+        } else {
+          mergedTracks[k] = a || b;
+        }
+      }
+
+      const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+      const mergedDays = {};
+      const ld = (localObj.days && typeof localObj.days === 'object') ? localObj.days : {};
+      const cd = (cloudObj.days && typeof cloudObj.days === 'object') ? cloudObj.days : {};
+      for (const d of new Set([...Object.keys(cd), ...Object.keys(ld)])) {
+        if (!DATE_RE.test(d)) continue;
+        const ba = ld[d];
+        const bb = cd[d];
+        if (!ba || typeof ba !== 'object') { mergedDays[d] = bb; continue; }
+        if (!bb || typeof bb !== 'object') { mergedDays[d] = ba; continue; }
+        const mk = {};
+        const ka = (ba.k && typeof ba.k === 'object') ? ba.k : {};
+        const kb = (bb.k && typeof bb.k === 'object') ? bb.k : {};
+        for (const tk of new Set([...Object.keys(kb), ...Object.keys(ka)])) {
+          if (tk === 'imported_history') continue;
+          const ea = Array.isArray(ka[tk]) ? ka[tk] : null;
+          const eb = Array.isArray(kb[tk]) ? kb[tk] : null;
+          if (ea && eb) mk[tk] = [Math.max(Number(ea[0]) || 0, Number(eb[0]) || 0), Math.max(Number(ea[1]) || 0, Number(eb[1]) || 0)];
+          else if (ea) mk[tk] = [Number(ea[0]) || 0, Number(ea[1]) || 0];
+          else if (eb) mk[tk] = [Number(eb[0]) || 0, Number(eb[1]) || 0];
+        }
+        const mh = new Array(24).fill(0);
+        const ha = Array.isArray(ba.h) ? ba.h : [];
+        const hb = Array.isArray(bb.h) ? bb.h : [];
+        for (let i = 0; i < 24; i++) mh[i] = Math.max(Number(ha[i]) || 0, Number(hb[i]) || 0);
+        mergedDays[d] = { k: mk, h: mh };
+      }
+
+      const out = {
+        v: 1,
+        tracks: mergedTracks,
+        days: mergedDays,
+        imported: Boolean(localObj.imported || cloudObj.imported),
+        fixedInflationV2: Boolean(localObj.fixedInflationV2 || cloudObj.fixedInflationV2)
+      };
+      if (localObj.old || cloudObj.old) {
+        const oa = localObj.old || {};
+        const ob = cloudObj.old || {};
+        const ok = {};
+        const oka = (oa.k && typeof oa.k === 'object') ? oa.k : {};
+        const okb = (ob.k && typeof ob.k === 'object') ? ob.k : {};
+        for (const tk of new Set([...Object.keys(okb), ...Object.keys(oka)])) {
+          const ea = Array.isArray(oka[tk]) ? oka[tk] : [0, 0];
+          const eb = Array.isArray(okb[tk]) ? okb[tk] : [0, 0];
+          ok[tk] = [Math.max(Number(ea[0]) || 0, Number(eb[0]) || 0), Math.max(Number(ea[1]) || 0, Number(eb[1]) || 0)];
+        }
+        const oh = new Array(24).fill(0);
+        for (let i = 0; i < 24; i++) oh[i] = Math.max(Number((oa.h || [])[i]) || 0, Number((ob.h || [])[i]) || 0);
+        out.old = {
+          k: ok,
+          h: oh,
+          days: Math.max(Number(oa.days) || 0, Number(ob.days) || 0),
+          secs: Math.max(Number(oa.secs) || 0, Number(ob.secs) || 0)
+        };
+      }
+      return out;
+    }
+
     const out = Object.assign({}, cloudObj, localObj);
     for (const k of new Set([...Object.keys(localObj), ...Object.keys(cloudObj)])) {
       const a = localObj[k];
@@ -1001,6 +1182,7 @@
     getDeviceId,
     getMeta,
     isDirty: () => Boolean(getMeta().dirty),
+    onDirty,
     buildSyncPackages,
     mergeCloudIntoLocal,
     markSynced,

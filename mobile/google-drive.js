@@ -557,9 +557,20 @@
     if (now - lastFgCheckAt < FG_CHECK_COOLDOWN_MS) return;
     smartSync({ mode: 'pull', showToast: false });
   }
+  let dirtyPushTimer = null;
+  function scheduleDirtyPush() {
+    if (!isAutoSyncOn() || !readAuth()) return;
+    clearTimeout(dirtyPushTimer);
+    dirtyPushTimer = setTimeout(() => {
+      if (isAutoSyncOn() && readAuth()) smartSync({ mode: 'push', bypassCooldown: true, showToast: false });
+    }, 25000);
+  }
   function start() {
     addCard();
     setupRedirect();
+    if (window.NoctraCloudSync && typeof window.NoctraCloudSync.onDirty === 'function') {
+      window.NoctraCloudSync.onDirty(() => scheduleDirtyPush());
+    }
     if (isAutoSyncOn() && readAuth()) {
       setTimeout(() => smartSync({ mode: 'pull', showToast: false }), 2200);
     }
