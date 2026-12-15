@@ -145,9 +145,17 @@ function parsePlayCountText(raw) {
   return { count, text: formatCompactPlays(count) };
 }
 
+function isDeezerBlankAvatar(url) {
+  if (!url || typeof url !== 'string') return true;
+  const u = url.trim();
+  if (!u) return true;
+  return /images\/artist\/(\/|d41d8cd98f00b204e9800998ecf8427e)/i.test(u);
+}
+
 function upgradeArtworkUrl(url) {
   if (!url || typeof url !== 'string') return '';
   let u = url.trim();
+  if (isDeezerBlankAvatar(u)) return '';
   if (u.includes('mzstatic.com')) {
     u = u.replace(/\/\d+x\d+[^/.]*(\.[a-z]+)$/i, '/600x600bb$1');
   } else if (u.includes('googleusercontent.com') || u.includes('ggpht.com')) {
@@ -186,8 +194,11 @@ function artistNameMatches(candidateArtist, targetName) {
   const tNorm = translitBasic(targetName);
   if (!cNorm || !tNorm) return false;
   if (cNorm === tNorm) return true;
+  const cTight = cNorm.replace(/\s+/g, '');
+  const tTight = tNorm.replace(/\s+/g, '');
+  if (cTight && cTight === tTight) return true;
   const parts = String(candidateArtist || '').split(/[,;&/]|feat\.?|ft\.?|×| x /i).map(p => translitBasic(p)).filter(Boolean);
-  return parts.includes(tNorm);
+  return parts.some(p => p === tNorm || p.replace(/\s+/g, '') === tTight);
 }
 
 function parseYtmDuration(text) {
@@ -1728,12 +1739,28 @@ function createNoctraBackendExt(deps) {
       fetchItunesArtistReleases(cleanName, true).catch(() => [])
     ]);
 
-    const dzMatched = (dzSearch?.data || []).filter(c => c && artistNameMatches(c.name || '', cleanName)).slice(0, 2);
+    const dzCandidates = (dzSearch?.data || [])
+      .filter(c => c && artistNameMatches(c.name || '', cleanName))
+      .sort((a, b) => (Number(b.nb_fan) || 0) - (Number(a.nb_fan) || 0));
+    const dzMatched = [];
+    if (dzCandidates.length > 0) {
+      dzMatched.push(dzCandidates[0]);
+      const topFans = Number(dzCandidates[0].nb_fan) || 0;
+      if (dzCandidates[1]) {
+        const secondFans = Number(dzCandidates[1].nb_fan) || 0;
+        // Avoid mixing obscure namesake profiles (e.g., 200-fan namesake vs 164k-fan main artist)
+        if (topFans < 1000 || secondFans >= topFans * 0.35) {
+          dzMatched.push(dzCandidates[1]);
+        }
+      }
+    }
     const dzReleases = [];
 
     if (dzMatched.length > 0) {
       resolvedArtistName = dzMatched[0].name || cleanName;
-      if (!artistAvatar) artistAvatar = upgradeArtworkUrl(dzMatched[0].picture_medium || dzMatched[0].picture_big || '');
+      if (!artistAvatar || isDeezerBlankAvatar(artistAvatar)) {
+        artistAvatar = upgradeArtworkUrl(dzMatched[0].picture_medium || dzMatched[0].picture_big || '');
+      }
       if ((dzMatched[0].nb_fan || 0) > 5000) artistVerified = true;
 
       const albFetches = await Promise.all(
@@ -1806,10 +1833,48 @@ function createNoctraBackendExt(deps) {
 
     const nowTs = Date.now();
     const sixMonthsCutoff = nowTs - 183 * 86400 * 1000;
-    const items = [...merged.values()]
+    let items = [...merged.values()]
       .filter(r => r.releaseTs >= sixMonthsCutoff && r.releaseTs <= nowTs + 7 * 86400 * 1000)
       .sort((a, b) => b.releaseTs - a.releaseTs)
       .slice(0, 14);
+
+    // Fallback: if Deezer + iTunes returned no releases in last 6 months, check YouTube Music artist catalog
+    if (!items.length && typeof fetchYtmArtistCatalog === 'function') {
+      try {
+        const ytmCat = await fetchYtmArtistCatalog(cleanName, (typeof artistInput === 'object' && artistInput?.id) || '');
+        const ytmPool = [...(ytmCat?.albums || []), ...(ytmCat?.singles || [])];
+        const currYear = new Date(nowTs).getUTCFullYear();
+        const currMonth = String(new Date(nowTs).getUTCMonth() + 1).padStart(2, '0');
+        const prevYear = currYear - 1;
+        for (const ya of ytmPool) {
+          if (!ya || !ya.title) continue;
+          const yr = parseInt(String(ya.year || ''), 10);
+          if (!yr || (yr !== currYear && yr !== prevYear)) continue;
+          const approxDate = yr === currYear ? `${currYear}-${currMonth}-01` : `${prevYear}-11-15`;
+          const approxTs = Date.parse(approxDate + 'T00:00:00Z') || 0;
+          if (approxTs < sixMonthsCutoff) continue;
+          upsert({
+            id: String(ya.id || ya.browseId || `ytm_${cleanTitleForMatching(ya.title)}`),
+            title: cleanReleaseTitle(ya.title),
+            rawTitle: ya.title,
+            artist: ytmCat.name || resolvedArtistName,
+            artistAvatar: artistAvatar || upgradeArtworkUrl(ytmCat.avatar || ''),
+            artistVerified,
+            cover: upgradeArtworkUrl(ya.cover || ''),
+            releaseDate: approxDate,
+            year: String(yr),
+            trackCount: Number(ya.trackCount) || (ya.type === 'single' ? 1 : 0),
+            type: classifyReleaseType(ya.type || '', Number(ya.trackCount) || 0, ya.title),
+            explicit: Boolean(ya.explicit),
+            source: 'ytm'
+          });
+        }
+        items = [...merged.values()]
+          .filter(r => r.releaseTs >= sixMonthsCutoff && r.releaseTs <= nowTs + 7 * 86400 * 1000)
+          .sort((a, b) => b.releaseTs - a.releaseTs)
+          .slice(0, 14);
+      } catch (_) {}
+    }
 
     artistReleasesCache.set(cacheKey, { ts: Date.now(), items });
     boundMap(artistReleasesCache, 180);

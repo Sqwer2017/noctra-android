@@ -513,9 +513,10 @@
     }
 
     // Mirror unified Saved Albums & Followed/Favorite Artists across PC (riff_*) and Android (muriel_*) keys
-    const combinePair = (k1, k2, normFn) => {
+    const combinePair = (k1, k2, bucket, normFn) => {
       const a1 = safeParse(lightDump[k1], []);
       const a2 = safeParse(lightDump[k2], []);
+      const tomb = (meta.tombstones && meta.tombstones[bucket]) || {};
       const combined = [];
       const byId = new Map();
       const ingest = (rawItem) => {
@@ -523,6 +524,9 @@
         if (!it) return;
         const id = itemIdOf(k1, it);
         if (!id) return;
+        const deletedAt = Number(tomb[id]) || 0;
+        const itemTs = Number(it && (it.addedAt || it.updatedAt || it.ts)) || 0;
+        if (deletedAt > 0 && (!itemTs || deletedAt >= itemTs)) return;
         const prevIdx = byId.get(id);
         if (prevIdx === undefined) {
           byId.set(id, combined.length);
@@ -547,8 +551,8 @@
         lightDump[k2] = s;
       }
     };
-    combinePair('riff_saved_albums', 'muriel_saved_albums', null);
-    combinePair('riff_favorite_artists', 'muriel_followed_artists', normalizeArtistEntry);
+    combinePair('riff_saved_albums', 'muriel_saved_albums', 'albums', null);
+    combinePair('riff_favorite_artists', 'muriel_followed_artists', 'artists', normalizeArtistEntry);
 
     const mediaHash = computeMediaHash(mediaStorage, extraMedia);
     const shouldEmitMedia = Boolean(mediaHash) && (forceIncludeMedia || mediaHash !== meta.lastUploadedMediaHash);
@@ -1258,12 +1262,16 @@
 
   function notifyAppReloaded() {
     try {
+      if (root.NoctraXP && typeof root.NoctraXP.reloadFromStorage === 'function') root.NoctraXP.reloadFromStorage();
+    } catch (_) {}
+    try {
       if (root.MurielEncore && typeof root.MurielEncore.refresh === 'function') root.MurielEncore.refresh();
     } catch (_) {}
     try {
       if (root.MurielCore && typeof root.MurielCore.reloadSyncedData === 'function') root.MurielCore.reloadSyncedData();
     } catch (_) {}
     try { root.dispatchEvent(new Event('muriel:account-imported')); } catch (_) {}
+    try { root.dispatchEvent(new Event('noctra:cloud-synced')); } catch (_) {}
     try { root.dispatchEvent(new Event('noctra:xp')); } catch (_) {}
   }
 

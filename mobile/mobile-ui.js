@@ -2009,7 +2009,10 @@
   }
   function open() {
     if (!page) return;
-    try { if (window.NoctraXP && typeof window.NoctraXP.flush === 'function') window.NoctraXP.flush(); } catch (e) {}
+    try {
+      if (window.NoctraXP && typeof window.NoctraXP.reloadFromStorage === 'function') window.NoctraXP.reloadFromStorage();
+      if (window.NoctraXP && typeof window.NoctraXP.flush === 'function') window.NoctraXP.flush();
+    } catch (e) {}
     const closeBtn = page.querySelector('#np-profile-close');
     if (closeBtn) closeBtn.textContent = localStorage.getItem('muriel_ui_lang') === 'ru' ? 'Закрыть' : 'Close';
     render();
@@ -2112,13 +2115,50 @@
     prog.favoriteXpTrackIds = prog.favoriteXpTrackIds && typeof prog.favoriteXpTrackIds === 'object' ? prog.favoriteXpTrackIds : {};
     prog.lastFavoriteIds = Array.isArray(prog.lastFavoriteIds) ? prog.lastFavoriteIds : null;
     if (prog.daily.date !== todayKey()) prog.daily = newDaily();
-    store = { version: 1, progression: prog };
+    store = Object.assign({}, (parsed && typeof parsed === 'object') ? parsed : {}, { version: 1, progression: prog });
     p = prog;
     return prog;
+  }
+  function mergeStoredHigherIntoMemory() {
+    if (!p) return;
+    try {
+      const disk = JSON.parse(localStorage.getItem(KEY) || 'null');
+      const dp = disk && disk.progression;
+      if (!dp || typeof dp !== 'object') return;
+      // Never allow stale in-memory state to downgrade cloud-synced XP, listening time, or achievements
+      p.totalXP = Math.max(Number(p.totalXP) || 0, Number(dp.totalXP) || 0);
+      p.totalSecondsListened = Math.max(Number(p.totalSecondsListened) || 0, Number(dp.totalSecondsListened) || 0);
+      p.totalTracksPlayed = Math.max(Number(p.totalTracksPlayed) || 0, Number(dp.totalTracksPlayed) || 0);
+      if (dp.unlocked && typeof dp.unlocked === 'object') {
+        p.unlocked = Object.assign({}, dp.unlocked, p.unlocked || {});
+      }
+      if (Array.isArray(dp.achievementXpGranted)) {
+        const set = new Set([...(Array.isArray(p.achievementXpGranted) ? p.achievementXpGranted : []), ...dp.achievementXpGranted]);
+        p.achievementXpGranted = [...set];
+      }
+      if (dp.counters && typeof dp.counters === 'object') {
+        p.counters = p.counters || defaults().counters;
+        p.counters.nightPlays = Math.max(Number(p.counters.nightPlays) || 0, Number(dp.counters.nightPlays) || 0);
+        p.counters.maxSessionSeconds = Math.max(Number(p.counters.maxSessionSeconds) || 0, Number(dp.counters.maxSessionSeconds) || 0);
+        p.counters.repeatLoops = Math.max(Number(p.counters.repeatLoops) || 0, Number(dp.counters.repeatLoops) || 0);
+        p.counters.shuffleStreak = Math.max(Number(p.counters.shuffleStreak) || 0, Number(dp.counters.shuffleStreak) || 0);
+        p.counters.questsClaimedTotal = Math.max(Number(p.counters.questsClaimedTotal) || 0, Number(dp.counters.questsClaimedTotal) || 0);
+        if (Array.isArray(dp.counters.sources)) {
+          p.counters.sources = [...new Set([...(Array.isArray(p.counters.sources) ? p.counters.sources : []), ...dp.counters.sources])];
+        }
+      }
+      if (disk.avatar && !store.avatar) store.avatar = disk.avatar;
+      if (disk.banner && !store.banner) store.banner = disk.banner;
+      if (disk.tracksByDay && typeof disk.tracksByDay === 'object') {
+        store.tracksByDay = Object.assign({}, disk.tracksByDay, store.tracksByDay || {});
+      }
+      store.progression = p;
+    } catch (_) {}
   }
   function persist(instant) {
     if (!store) return;
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; }
+    mergeStoredHigherIntoMemory();
     try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {}
     if (!instant) return;
     window.dispatchEvent(new Event('noctra:xp'));
@@ -2292,9 +2332,16 @@
   window.addEventListener('muriel:ready', boot, { once: true });
 
   window.NoctraXP = window.NoctraXP || {};
+  window.NoctraXP.reloadFromStorage = () => {
+    load();
+    return p;
+  };
+  window.addEventListener('muriel:account-imported', () => { load(); });
+  window.addEventListener('noctra:cloud-synced', () => { load(); });
   window.NoctraXP.add = (amount) => {
     const value = Math.floor(Number(amount) || 0);
     if (value <= 0) return;
+    mergeStoredHigherIntoMemory();
     p.totalXP += value;
     persist(true);
     checkUnlocks(false);

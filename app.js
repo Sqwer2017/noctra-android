@@ -7313,7 +7313,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   const SAVED_ALBUMS_KEY = 'muriel_saved_albums';
   const getSavedAlbums = () => safeArray(SAVED_ALBUMS_KEY);
   function setSavedAlbums(list) {
-    try { localStorage.setItem(SAVED_ALBUMS_KEY, JSON.stringify(list)); } catch (e) {}
+    const clean = Array.isArray(list) ? list : [];
+    const serialized = JSON.stringify(clean);
+    try { localStorage.setItem(SAVED_ALBUMS_KEY, serialized); } catch (e) {}
+    try { localStorage.setItem('riff_saved_albums', serialized); } catch (e) {}
     updateAlbumsCount();
     if (state.currentView === 'albums') renderSavedAlbums();
   }
@@ -7335,20 +7338,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     renderAlbumCards(grid, albums, (a) => [a.type && a.type !== 'Album' ? a.type : '', a.artist, a.year].filter(Boolean).join(' · '));
   }
-  // the Albums tab and the heart only show when Settings > Tracks > Show Albums tab is on
+  // Albums tab and heart button are visible by default unless the user explicitly disables them
   const btnShowAlbums = document.getElementById('btn-show-albums');
   function applyShowAlbums() {
-    const show = localStorage.getItem('muriel_show_albums') === '1';
+    const show = localStorage.getItem('muriel_show_albums') !== '0';
     document.body.classList.toggle('hide-albums-tab', !show);
     if (el.navAlbums) el.navAlbums.classList.toggle('nav-collapsed', !show);
     if (btnShowAlbums) btnShowAlbums.classList.toggle('active', show);
     if (!show && state.currentView === 'albums') switchView('discover');
+    updateAlbumsCount();
     refreshStacks();
     updateNavIndicator(false);
   }
   if (btnShowAlbums) {
     btnShowAlbums.addEventListener('click', () => {
-      localStorage.setItem('muriel_show_albums', localStorage.getItem('muriel_show_albums') === '1' ? '0' : '1');
+      localStorage.setItem('muriel_show_albums', localStorage.getItem('muriel_show_albums') === '0' ? '1' : '0');
       applyShowAlbums();
     });
   }
@@ -7385,7 +7389,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const getMixFeedback = () => Lib.cleanFeedback(safeJson(MIX_FEEDBACK_KEY, null));
   function showAlbumExtras(album) {
     albumOnPage = album;
-    const isMix = album.type === 'Daily Mix';
+    const isMix = album.type === 'Daily Mix' || !!album.isDailyMix || !!album.isStyleMix;
     if (btnSaveAlbum) btnSaveAlbum.hidden = isMix;
     updateSaveAlbumButton();
     const box = document.getElementById('daily-mix-feedback');
@@ -7505,6 +7509,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const btnSaveMix = document.getElementById('btn-save-mix-playlist');
     if (btnSaveMix) {
+      btnSaveMix.hidden = !isMix;
+      btnSaveMix.classList.toggle('is-hidden', !isMix);
       if (isMix) {
         btnSaveMix.style.display = 'inline-flex';
         btnSaveMix.onclick = (e) => {
@@ -8271,13 +8277,24 @@ document.addEventListener('DOMContentLoaded', async () => {
       const cachedPlayText = (window._noctraPlayCountCache && window._noctraPlayCountCache.get(playsCacheKey)) || '';
       const playsText = track.playsText || track.listenersText || cachedPlayText || (track.plays > 0 ? compactCount(track.plays) : '');
 
+      const isMobileAlbumRow = isAlbum && isPhoneApp;
+      const albumSubParts = isMobileAlbumRow
+        ? [track.artist || track.albumArtist || '', track.duration ? formatDuration(track.duration) : ''].filter(Boolean)
+        : [];
+      const rowInfoHtml = isMobileAlbumRow
+        ? `<div class="track-row-info">
+      <div class="track-row-title-line"><span class="track-row-title">${escapeHtml(track.title || 'untitled')}</span>${explicitTag}</div>
+      ${albumSubParts.length ? `<span class="track-row-sub">${escapeHtml(albumSubParts.join(' • '))}</span>` : ''}
+      </div>`
+        : `<div class="track-row-info">
+      <span class="track-row-title">${escapeHtml(track.title || 'untitled')}</span>
+      ${explicitTag ? `<span class="track-row-artist-wrap">${explicitTag}${artistSpan}</span>` : artistSpan}
+      </div>`;
+
       row.innerHTML = `
       <span class="track-row-index">${(isAlbum && track.no) ? track.no : (idx + 1)}</span>
       ${!isAlbum ? `<img class="track-row-thumb" src="${escapeHtml(listThumb(rowThumb) || '')}" data-full="${escapeHtml(rowThumb || '')}" data-saved="${escapeHtml(track.thumbnail || '')}" data-art="${escapeHtml(JSON.stringify(trackArtCandidates(track)))}" alt="" loading="lazy" decoding="async" onerror="${THUMB_FALLBACK}">` : ''}
-      <div class="track-row-info">
-      <span class="track-row-title">${escapeHtml(track.title || 'untitled')}</span>
-      ${explicitTag ? `<span class="track-row-artist-wrap">${explicitTag}${artistSpan}</span>` : artistSpan}
-      </div>
+      ${rowInfoHtml}
       <span class="track-row-plays${playsText ? '' : ' is-empty'}" data-plays-key="${escapeHtml(playsCacheKey)}">${playsText ? `▶ ${escapeHtml(playsText)}` : ''}</span>
       <span class="track-row-duration">${formatDuration(track.duration)}</span>
       <div class="track-row-actions">
@@ -8699,7 +8716,8 @@ document.addEventListener('DOMContentLoaded', async () => {
      * second. That is what made the list flicker, cards disappear and the rail
      * icons drop on Android. Appending never touches rows already on screen.
      */
-    const CHUNK = 200;
+    const CHUNK = isPhoneApp ? 80 : 200;
+    const LOOKAHEAD_PX = isPhoneApp ? 1600 : 900;
     let rendered = 0;
     let appending = false;
 
@@ -8713,13 +8731,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       for (let idx = rendered; idx < end; idx++) {
         const row = createTrackRow(tracks[idx], idx, currentCanonicalId, context, tracks, container);
-        if (!firstChunk) row.style.animation = 'none';
+        if (!firstChunk || isPhoneApp) row.style.animation = 'none';
         fragment.appendChild(row);
       }
 
       rendered = end;
       container.appendChild(fragment);
-      highlightPlayingRow();
+      highlightPlayingRow(container);
     }
 
     // all rows are in the DOM now, so the reorder code numbers them from zero
@@ -8741,17 +8759,16 @@ document.addEventListener('DOMContentLoaded', async () => {
           if (rendered >= tracks.length) return;
           const parentRect = scrollParent.getBoundingClientRect();
           const containerRect = container.getBoundingClientRect();
-          // less than ~900px of the list remains below the viewport: add the next chunk
-          if (containerRect.bottom - parentRect.bottom < 900) appendChunk();
+          if (containerRect.bottom - parentRect.bottom < LOOKAHEAD_PX) appendChunk();
         });
       };
       scrollParent.addEventListener('scroll', container._vScrollHandler, { passive: true });
     }
   }
 
-  function highlightPlayingRow() {
+  function highlightPlayingRow(scopeContainer = null) {
     const currentCanonicalId = state.currentTrack ? getTrackCanonicalId(state.currentTrack) : '';
-    const rows = document.querySelectorAll('.track-row');
+    const rows = scopeContainer ? scopeContainer.querySelectorAll('.track-row') : document.querySelectorAll('.track-row');
 
     if (!currentCanonicalId) {
       rows.forEach(r => r.classList.remove('playing'));
@@ -9023,9 +9040,25 @@ document.addEventListener('DOMContentLoaded', async () => {
   // ---- following artists: "Your artists" on the home page, the same on every linked device (sync.js) ----
   const FOLLOWED_ARTISTS_KEY = 'muriel_followed_artists';
   const getFollowedArtists = () => safeArray(FOLLOWED_ARTISTS_KEY);
+  let newReleasesInvalidateTimer = 0;
+  function invalidateNewReleases(triggerFetch = true) {
+    newReleasesLoadedOnce = false;
+    clearTimeout(newReleasesInvalidateTimer);
+    if (!triggerFetch) return;
+    newReleasesInvalidateTimer = setTimeout(() => {
+      if (state.serverPort && navigator.onLine) {
+        loadNewReleases(true);
+      }
+    }, 450);
+  }
+
   function setFollowedArtists(list) {
-    try { localStorage.setItem(FOLLOWED_ARTISTS_KEY, JSON.stringify(list)); } catch (e) {}
+    const clean = Array.isArray(list) ? list : [];
+    const serialized = JSON.stringify(clean);
+    try { localStorage.setItem(FOLLOWED_ARTISTS_KEY, serialized); } catch (e) {}
+    try { localStorage.setItem('riff_favorite_artists', serialized); } catch (e) {}
     renderFollowedArtists();
+    invalidateNewReleases(true);
   }
   // who the page shows: { name, id, ids, avatar, fans }; the name the page was opened with until it loads
   let artistOnPage = null;
@@ -18813,12 +18846,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     return newReleasesList.some(r => r && String(r.artist || '').trim().toLowerCase() === low && (Number(r.releaseTs) || 0) >= cutoff);
   }
 
+  function isPlaceholderAvatarUrl(url) {
+    if (!url || typeof url !== 'string') return true;
+    const u = url.trim();
+    if (!u) return true;
+    return /images\/artist\/(\/|d41d8cd98f00b204e9800998ecf8427e)/i.test(u);
+  }
   function followedArtistCard(a) {
     const card = document.createElement('div');
     card.className = 'fav-artist-card fav-artist-card-v2';
     const ru = localStorage.getItem('muriel_ui_lang') === 'ru';
     const plays = artistPlays(a.name);
     const hasFresh = hasFreshReleaseForArtist(a.name);
+    const validAvatar = !isPlaceholderAvatarUrl(a.avatar) ? a.avatar : '';
     const statLabel = a.fans > 0
       ? (compactCount(a.fans) + (ru ? ' слушателей' : ' listeners'))
       : (plays > 0 ? (compactCount(plays) + (ru ? ' просл.' : ' plays')) : (ru ? 'Исполнитель' : 'Artist'));
@@ -18827,14 +18867,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       <button type="button" class="fav-artist-star-btn" title="${ru ? 'Убрать из избранных' : 'Unfollow'}" aria-label="Unfollow">★</button>
       <div class="fav-artist-ring">
         <div class="fav-artist-circle">
-          ${a.avatar ? `<img class="fav-artist-img" loading="lazy" decoding="async" alt="" src="${escapeHtml(a.avatar)}" onerror="this.style.visibility='hidden'">` : '<svg class="fav-artist-placeholder" width="44" height="44" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>'}
+          ${validAvatar ? `<img class="fav-artist-img" loading="lazy" decoding="async" alt="" src="${escapeHtml(validAvatar)}" onerror="this.style.visibility='hidden'">` : '<svg class="fav-artist-placeholder" width="44" height="44" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>'}
           <button type="button" class="fav-artist-play-fab btn-play-fav" title="${escapeHtml(Tf('Play {0}', a.name))}" aria-label="Play"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg></button>
         </div>
       </div>
       <div class="fav-artist-name" title="${escapeHtml(a.name)}">${escapeHtml(a.name)} <span class="fav-artist-name-star">★</span></div>
       <div class="fav-artist-stat">${escapeHtml(statLabel)}</div>`;
-    if (a.avatar && typeof getCoverDominantColors === 'function') {
-      getCoverDominantColors(a.avatar).then(([dom]) => {
+    if (validAvatar && typeof getCoverDominantColors === 'function') {
+      getCoverDominantColors(validAvatar).then(([dom]) => {
         if (dom && card.isConnected) card.style.setProperty('--artist-ring-color', dom);
       }).catch(() => {});
     }
@@ -18852,7 +18892,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // followed before their page was opened (or on another device): their picture, once per session
   const followedMetaTried = new Set();
   async function fetchFollowedMeta(list) {
-    const todo = list.filter((a) => !a.avatar && !followedMetaTried.has(a.id || Lib.nameKey(a.name))).slice(0, 8);
+    const todo = list.filter((a) => isPlaceholderAvatarUrl(a.avatar) && !followedMetaTried.has(a.id || Lib.nameKey(a.name))).slice(0, 8);
     let changed = false;
     let followed = getFollowedArtists();
     for (const a of todo) {
@@ -18863,12 +18903,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         const data = await res.json();
         const info = data && data.success && data.artist;
         if (!info) continue;
+        const cleanAvatar = !isPlaceholderAvatarUrl(info.avatar) ? info.avatar : '';
         // a page by name only can't say which namesake it is: it lends the picture, never a channel
-        const r = Lib.refreshFollowed(followed, { name: a.name, id: a.id ? (info.id || a.id) : '', ids: info.ids || [], avatar: info.avatar || '', fans: info.fans || 0 });
+        const r = Lib.refreshFollowed(followed, { name: a.name, id: a.id ? (info.id || a.id) : '', ids: info.ids || [], avatar: cleanAvatar, fans: info.fans || 0 });
         if (r.changed) { followed = r.list; changed = true; }
       } catch (e) {}
     }
-    if (changed) setFollowedArtists(followed);
+    if (changed) {
+      const serialized = JSON.stringify(followed);
+      try { localStorage.setItem(FOLLOWED_ARTISTS_KEY, serialized); } catch (e) {}
+      try { localStorage.setItem('riff_favorite_artists', serialized); } catch (e) {}
+      renderFollowedArtists();
+    }
   }
   function renderFollowedArtists() {
     const list = getFollowedArtists().filter((a) => a && a.name);
@@ -19123,6 +19169,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
+  let lastReleasesArtistsSig = (() => {
+    try {
+      const c = JSON.parse(localStorage.getItem(NEW_RELEASES_CACHE_KEY) || 'null');
+      return (c && typeof c.sig === 'string') ? c.sig : '';
+    } catch (_) { return ''; }
+  })();
+  function followedArtistsSig(list) {
+    return (Array.isArray(list) ? list : [])
+      .map(a => String((a && a.name) || '').trim().toLowerCase())
+      .filter(Boolean)
+      .sort()
+      .join('|');
+  }
+
   async function loadNewReleases(forceRefresh = false) {
     if (newReleasesFetching || !state.serverPort || !navigator.onLine) {
       renderHomeNewReleases();
@@ -19130,15 +19190,18 @@ document.addEventListener('DOMContentLoaded', async () => {
       return;
     }
     const followed = getFollowedArtists().filter(a => a && a.name);
+    const sig = followedArtistsSig(followed);
     if (!followed.length) {
       newReleasesList = [];
+      lastReleasesArtistsSig = '';
       newReleasesLoadedOnce = true;
       updateReleasesBadge();
       renderHomeNewReleases();
       if (state.currentView === 'releases') renderNewReleasesDOM();
       return;
     }
-    if (!forceRefresh && newReleasesLoadedOnce) {
+    const sigChanged = sig !== lastReleasesArtistsSig;
+    if (!forceRefresh && newReleasesLoadedOnce && !sigChanged) {
       renderHomeNewReleases();
       if (state.currentView === 'releases') renderNewReleasesDOM();
       return;
@@ -19149,12 +19212,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/new-releases`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ artists: followed, forceRefresh })
+        body: JSON.stringify({ artists: followed, forceRefresh: forceRefresh || sigChanged })
       });
       const data = await res.json();
       if (data && data.success && Array.isArray(data.releases)) {
         newReleasesList = data.releases;
-        try { localStorage.setItem(NEW_RELEASES_CACHE_KEY, JSON.stringify({ ts: Date.now(), items: newReleasesList })); } catch (_) {}
+        lastReleasesArtistsSig = sig;
+        try { localStorage.setItem(NEW_RELEASES_CACHE_KEY, JSON.stringify({ ts: Date.now(), sig, items: newReleasesList })); } catch (_) {}
       }
     } catch (_) {
     } finally {
@@ -19168,8 +19232,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   function renderNewReleasesView(force = false) {
+    const followed = getFollowedArtists().filter(a => a && a.name);
+    const sigChanged = followedArtistsSig(followed) !== lastReleasesArtistsSig;
     renderNewReleasesDOM();
-    if (force || !newReleasesLoadedOnce) loadNewReleases(force);
+    if (force || !newReleasesLoadedOnce || sigChanged || (followed.length > 0 && !newReleasesList.length)) {
+      loadNewReleases(force || sigChanged);
+    }
   }
 
   document.getElementById('nav-releases')?.addEventListener('click', () => switchView('releases'));
@@ -22052,6 +22120,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (has('muriel_followed_artists')) {
         renderFollowedArtists();
         if (state.currentView === 'artist') updateFollowButton();
+        invalidateNewReleases(true);
       }
       if (['muriel_theme_mode', 'muriel_theme_accent', 'muriel_theme_intensity', 'muriel_theme_brightness', 'muriel_palette_style'].some(has)) {
         state.themeMode = localStorage.getItem('muriel_theme_mode') || 'dark';
@@ -22081,6 +22150,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (state.currentView === 'discover' && typeof renderHome === 'function') renderHome();
         if (state.currentView === 'discover' && isSpotifyHome()) renderSpotifyHome();
         if (state.currentView === 'releases') renderNewReleasesView(false);
+        if (window.NoctraXP && typeof window.NoctraXP.reloadFromStorage === 'function') window.NoctraXP.reloadFromStorage();
         if (window.MurielEncore && typeof window.MurielEncore.reload === 'function') window.MurielEncore.reload();
         if (typeof window.NoctraProfileRefresh === 'function') window.NoctraProfileRefresh();
         window.dispatchEvent(new Event('noctra:xp'));

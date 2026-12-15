@@ -326,6 +326,7 @@
   async function syncNow(options = {}) {
     const {
       forcePush = false,
+      forcePull = false,
       pullOnly = false,
       showToastSuccess = false
     } = options;
@@ -350,7 +351,7 @@
       let remoteRev = remote ? Number(remote.revision) || 0 : 0;
       const savedRev = Number(localStorage.getItem(REV_KEY)) || 0;
 
-      if (remote && remote.payload && typeof remote.payload === 'object' && (forcePush || remoteRev !== savedRev || !savedRev)) {
+      if (remote && remote.payload && typeof remote.payload === 'object' && (forcePush || forcePull || remoteRev !== savedRev || !savedRev)) {
         const cloudMediaHash = String(remote.media_hash || (remote.payload.syncMeta && remote.payload.syncMeta.mediaHash) || '');
         let mediaDoc = null;
         if (cloudMediaHash && cloudMediaHash !== meta.lastDownloadedMediaHash && cloudMediaHash !== meta.lastUploadedMediaHash) {
@@ -365,6 +366,7 @@
         const mergeRes = CS.mergeCloudIntoLocal(remote.payload, mediaDoc);
         if (mergeRes.localChanged) {
           CS.notifyAppReloaded();
+          try { window.dispatchEvent(new Event('noctra:cloud-synced')); } catch (_) {}
         }
         if (mergeRes.cloudNeedsPush && !pullOnly) {
           needPush = true;
@@ -859,9 +861,9 @@
     if (getSession() && hasConfig()) {
       if (isAutoOn()) {
         setTimeout(() => {
-          syncNow({ forcePush: false, showToastSuccess: false });
+          syncNow({ forcePush: false, forcePull: true, showToastSuccess: false });
           connectRealtime();
-        }, 1200);
+        }, 150);
       }
     }
 

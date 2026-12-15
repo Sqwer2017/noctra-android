@@ -70,11 +70,13 @@ html.is-mobile .top-nav {
   transform: none !important;
   width: 100% !important;
   display: flex !important;
+  align-items: center !important;
   gap: 8px !important;
   margin: 4px 0 8px !important;
-  padding: 0 16px !important;
+  padding: 0 12px !important;
   flex-wrap: nowrap !important;
-  height: auto !important;
+  height: 40px !important;
+  box-sizing: border-box !important;
 }
 /* the desktop bar centres the search box absolutely; on tablets (no 600px media query) it floated over the hero */
 html.is-mobile .search-box-wrapper,
@@ -87,8 +89,41 @@ html.is-mobile .top-nav.search-pos-middle .search-box-wrapper {
   min-width: 0 !important;
   width: auto !important;
   max-width: none !important;
+  height: 40px !important;
+  display: flex !important;
+  align-items: center !important;
 }
-html.is-mobile .search-box { width: 100% !important; height: 42px !important; }
+html.is-mobile .search-box {
+  width: 100% !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  max-height: 40px !important;
+  padding: 0 12px !important;
+  box-sizing: border-box !important;
+  border-radius: 999px !important;
+}
+html.is-mobile .platform-pill-switch {
+  height: 40px !important;
+  min-height: 40px !important;
+  max-height: 40px !important;
+  padding: 3px !important;
+  gap: 2px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  box-sizing: border-box !important;
+  flex-shrink: 0 !important;
+  border-radius: 999px !important;
+}
+html.is-mobile .platform-pill-switch .platform-btn {
+  height: 32px !important;
+  min-height: 32px !important;
+  max-height: 32px !important;
+  padding: 0 10px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-sizing: border-box !important;
+}
 /* the full placeholder never fits next to the source buttons on a phone */
 html.is-mobile .search-box input::placeholder { text-overflow: ellipsis; }
 
@@ -593,7 +628,23 @@ html.is-mobile body:not(.hide-artists-tab) .rail-icon-btn { width: 46px !importa
 /* eight tabs (Albums and Artists on) */
 html.is-mobile body:not(.hide-albums-tab):not(.hide-artists-tab) .nav-item,
 html.is-mobile body:not(.hide-albums-tab):not(.hide-artists-tab) .rail-icon-btn { width: 40px !important; }
-html.is-mobile .followed-artists-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 12px; }
+html.is-mobile .followed-artists-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 12px !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+@media (min-width: 600px) {
+  html.is-mobile .followed-artists-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 14px !important;
+  }
+}
+@media (min-width: 860px) {
+  html.is-mobile .followed-artists-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+}
 html.is-mobile .sort-dropdown { min-width: 0; max-width: 100%; }
 html.is-mobile .sort-dropdown .m3-dropdown-menu { max-height: 50vh; overflow-y: auto; }
 html.is-mobile .m3-dropdown-option { min-height: 44px; }
@@ -604,9 +655,9 @@ html.is-mobile .sp-quick { grid-template-columns: repeat(2, minmax(0, 1fr)); gap
 html.is-mobile .sp-tile { height: 56px; gap: 10px; }
 html.is-mobile .sp-tile-art, html.is-mobile .sp-tile-art img, html.is-mobile .sp-tile-art .playlist-cover-art { width: 56px; height: 56px; flex-basis: 56px; }
 html.is-mobile .sp-row { grid-auto-columns: 136px; gap: 12px; }
-html.is-mobile .fav-artists-row { grid-auto-columns: 120px; gap: 14px; }
-html.is-mobile .fav-artist-circle { width: 112px; height: 112px; }
-html.is-mobile .fav-artist-name { max-width: 112px; }
+html.is-mobile .fav-artists-row { grid-auto-columns: 150px !important; gap: 12px !important; }
+html.is-mobile .fav-artist-circle { width: clamp(82px, 24vw, 102px); height: clamp(82px, 24vw, 102px); }
+html.is-mobile .fav-artist-name { max-width: 100%; }
 /* no hover on a phone: a tap opens the artist; Play and Profile stay out of the way */
 html.is-mobile .fav-artist-hover { display: none !important; }
 html.is-mobile .daily-mix-feedback { width: 100%; }
@@ -1649,10 +1700,10 @@ html.is-mobile #view-favorites .view-header > div:first-child {
   grid-column: 1 / -1;
   display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-width: 0;
 }
-html.is-mobile #view-favorites #btn-select-favorites { grid-column: 2; grid-row: 2; height: 32px; padding: 0 12px; font-size: 11px; }
-html.is-mobile #view-favorites #btn-download-favorites { grid-column: 3; grid-row: 2; height: 32px; padding: 0 12px; font-size: 11px; }
+html.is-mobile #view-favorites #btn-select-favorites { grid-column: 2; grid-row: 2; height: 36px; padding: 0 13px; font-size: 12px; }
+html.is-mobile #view-favorites #btn-download-favorites { grid-column: 3; grid-row: 2; height: 36px; padding: 0 13px; font-size: 12px; }
 html.is-mobile #view-favorites #favorites-sort-dropdown { grid-column: 1; grid-row: 2; width: 100% !important; min-width: 0; }
-html.is-mobile #view-favorites #favorites-sort-trigger { height: 32px; padding: 0 10px; font-size: 11px; }
+html.is-mobile #view-favorites #favorites-sort-trigger { height: 36px; padding: 0 12px; font-size: 12px; }
 html.is-mobile #view-favorites .view-search-box {
   width: 100% !important;
   margin: 0 0 12px !important;
@@ -2449,15 +2500,17 @@ html.is-mobile .top-nav {
   left: 0 !important;
   right: 0 !important;
   width: 100% !important;
-  height: auto !important;
+  height: 40px !important;
+  align-items: center !important;
   margin: 0 !important;
-  padding: 0 16px !important;
+  padding: 0 12px !important;
   z-index: 90 !important;
   background: transparent !important;
   box-shadow: none !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
   pointer-events: none;
+  box-sizing: border-box !important;
 }
 html.is-mobile .top-nav::before,
 html.is-mobile .top-nav::after { display: none !important; }
@@ -2808,6 +2861,43 @@ html.is-mobile.mobile-side-nav aside#sidebar {
   border-left: none !important;
   box-shadow: 12px 0 40px rgba(0, 0, 0, 0.48) !important;
   box-sizing: border-box !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  scrollbar-width: none !important;
+}
+html.is-mobile.mobile-side-nav .sidebar::-webkit-scrollbar,
+html.is-mobile.mobile-side-nav aside#sidebar::-webkit-scrollbar {
+  display: none !important;
+}
+html.is-mobile:not(.mobile-side-nav) .sidebar .sidebar-nav {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 2px !important;
+  min-width: 0 !important;
+  overflow-x: auto !important;
+  scrollbar-width: none !important;
+}
+html.is-mobile:not(.mobile-side-nav) .sidebar .sidebar-nav::-webkit-scrollbar { display: none !important; }
+html.is-mobile:not(.mobile-side-nav) .sidebar .nav-item:not(.nav-collapsed),
+html.is-mobile:not(.mobile-side-nav) #sidebar .nav-item:not(.nav-collapsed),
+html.is-mobile:not(.mobile-side-nav) .sidebar .rail-icon-btn {
+  width: 38px !important;
+  height: 38px !important;
+  min-width: 38px !important;
+  min-height: 38px !important;
+  max-width: 38px !important;
+  max-height: 38px !important;
+  flex: 0 0 38px !important;
+}
+html.is-mobile:not(.mobile-side-nav) .sidebar .nav-indicator {
+  width: 38px !important;
+  height: 38px !important;
+  min-width: 38px !important;
+  min-height: 38px !important;
+  max-width: 38px !important;
+  max-height: 38px !important;
 }
 html.is-mobile.mobile-side-nav .sidebar-nav,
 html.is-mobile.mobile-side-nav .rail-action-group {
@@ -3494,7 +3584,7 @@ html.is-mobile .enc-close {
   transform: scale(0.97);
 }
 
-/* 6. Liquid Glass (Mobile iOS Lens, Specular Rim, Refraction for 4 blocks only) */
+/* 6. Liquid Glass (Mobile GPU-safe lens, specular rim, consistent action pills) */
 html.is-mobile body.liquid-glass .mobile-dock {
   background: transparent !important;
   border-top: none !important;
@@ -3502,18 +3592,18 @@ html.is-mobile body.liquid-glass .mobile-dock {
 }
 html.is-mobile body.liquid-glass:not(.np-open) #playbar,
 html.is-mobile body.liquid-glass:not(.np-open) .playbar {
-  background-color: rgba(255, 255, 255, 0.04) !important;
+  background-color: rgba(255, 255, 255, 0.05) !important;
   background-image:
     radial-gradient(280px circle at var(--px, 50%) var(--py, -15%), rgba(255, 255, 255, calc(var(--lg-inner-glow, 0.22) * var(--glare-opacity, 0.45))), rgba(var(--lg-accent-rgb, 168, 85, 247), calc(var(--lg-inner-glow, 0.22) * 0.28 * var(--glare-opacity, 0.45))) 42%, transparent 74%),
     linear-gradient(135deg, rgba(255, 255, 255, calc(var(--lg-surface-alpha, 0.09) * 1.45)) 0%, rgba(255, 255, 255, calc(var(--lg-surface-alpha, 0.09) * 0.45)) 48%, rgba(var(--lg-accent-rgb, 168, 85, 247), calc(var(--lg-surface-alpha, 0.09) * 0.72)) 100%) !important;
-  -webkit-backdrop-filter: blur(var(--lg-blur, 20px)) saturate(var(--lg-sat, 195%)) brightness(var(--lg-bright, 1.08)) !important;
-  backdrop-filter: url(#noctra-liquid-refraction) blur(var(--lg-blur, 20px)) saturate(var(--lg-sat, 195%)) brightness(var(--lg-bright, 1.08)) !important;
+  -webkit-backdrop-filter: blur(min(var(--lg-blur, 18px), 20px)) saturate(var(--lg-sat, 185%)) brightness(var(--lg-bright, 1.06)) !important;
+  backdrop-filter: blur(min(var(--lg-blur, 18px), 20px)) saturate(var(--lg-sat, 185%)) brightness(var(--lg-bright, 1.06)) !important;
   box-shadow:
-    0 20px 50px -12px rgba(0, 0, 0, 0.62),
-    0 0 28px -8px rgba(var(--lg-accent-rgb, 168, 85, 247), 0.24),
+    0 18px 42px -12px rgba(0, 0, 0, 0.58),
+    0 0 24px -8px rgba(var(--lg-accent-rgb, 168, 85, 247), 0.22),
     inset 0 1.5px 1.5px 0 rgba(255, 255, 255, calc(var(--lg-rim-opacity, 0.58) * 0.9)),
     inset 0 -1.5px 2px 0 rgba(var(--lg-accent-rgb, 168, 85, 247), calc(var(--lg-rim-opacity, 0.58) * 0.55)),
-    inset 0 0 26px 0 rgba(255, 255, 255, calc(var(--lg-inner-glow, 0.22) * 0.45)) !important;
+    inset 0 0 22px 0 rgba(255, 255, 255, calc(var(--lg-inner-glow, 0.22) * 0.42)) !important;
   border: none !important;
 }
 html.is-mobile.mobile-side-nav body.liquid-glass aside#sidebar,
@@ -3524,19 +3614,59 @@ html.is-mobile body.liquid-glass .search-box,
 html.is-mobile body.liquid-glass .view-search-box,
 html.is-mobile body.liquid-glass .settings-search-box,
 html.is-mobile body.liquid-glass .platform-pill-switch {
-  background-color: rgba(255, 255, 255, 0.04) !important;
+  background-color: rgba(255, 255, 255, 0.05) !important;
   background-image:
     radial-gradient(280px circle at var(--px, 50%) var(--py, -15%), rgba(255, 255, 255, calc(var(--lg-inner-glow, 0.22) * var(--glare-opacity, 0.45))), rgba(var(--lg-accent-rgb, 168, 85, 247), calc(var(--lg-inner-glow, 0.22) * 0.28 * var(--glare-opacity, 0.45))) 42%, transparent 74%),
     linear-gradient(135deg, rgba(255, 255, 255, calc(var(--lg-surface-alpha, 0.09) * 1.45)) 0%, rgba(255, 255, 255, calc(var(--lg-surface-alpha, 0.09) * 0.45)) 48%, rgba(var(--lg-accent-rgb, 168, 85, 247), calc(var(--lg-surface-alpha, 0.09) * 0.72)) 100%) !important;
-  -webkit-backdrop-filter: blur(var(--lg-blur, 20px)) saturate(var(--lg-sat, 195%)) brightness(var(--lg-bright, 1.08)) !important;
-  backdrop-filter: url(#noctra-liquid-refraction) blur(var(--lg-blur, 20px)) saturate(var(--lg-sat, 195%)) brightness(var(--lg-bright, 1.08)) !important;
+  -webkit-backdrop-filter: blur(min(var(--lg-blur, 18px), 20px)) saturate(var(--lg-sat, 185%)) brightness(var(--lg-bright, 1.06)) !important;
+  backdrop-filter: blur(min(var(--lg-blur, 18px), 20px)) saturate(var(--lg-sat, 185%)) brightness(var(--lg-bright, 1.06)) !important;
   box-shadow:
-    0 20px 50px -12px rgba(0, 0, 0, 0.62),
-    0 0 28px -8px rgba(var(--lg-accent-rgb, 168, 85, 247), 0.24),
+    0 18px 42px -12px rgba(0, 0, 0, 0.58),
+    0 0 24px -8px rgba(var(--lg-accent-rgb, 168, 85, 247), 0.22),
     inset 0 1.5px 1.5px 0 rgba(255, 255, 255, calc(var(--lg-rim-opacity, 0.58) * 0.9)),
     inset 0 -1.5px 2px 0 rgba(var(--lg-accent-rgb, 168, 85, 247), calc(var(--lg-rim-opacity, 0.58) * 0.55)),
-    inset 0 0 26px 0 rgba(255, 255, 255, calc(var(--lg-inner-glow, 0.22) * 0.45)) !important;
+    inset 0 0 22px 0 rgba(255, 255, 255, calc(var(--lg-inner-glow, 0.22) * 0.42)) !important;
   border-color: transparent !important;
+}
+/* Matching Liquid Glass surface for Favorites / Artists / Albums / Releases / History header pills */
+html.is-mobile body.liquid-glass #favorites-sort-trigger,
+html.is-mobile body.liquid-glass #btn-select-favorites,
+html.is-mobile body.liquid-glass #btn-download-favorites,
+html.is-mobile body.liquid-glass #artists-sort-trigger,
+html.is-mobile body.liquid-glass #btn-artists-open-releases,
+html.is-mobile body.liquid-glass #albums-sort-trigger,
+html.is-mobile body.liquid-glass #btn-refresh-releases,
+html.is-mobile body.liquid-glass #btn-home-releases-all,
+html.is-mobile body.liquid-glass #btn-open-encore,
+html.is-mobile body.liquid-glass #btn-clear-history,
+html.is-mobile body.liquid-glass #view-album .album-circle-btn {
+  position: relative !important;
+  background-color: rgba(255, 255, 255, 0.06) !important;
+  background-image: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, calc(var(--lg-surface-alpha, 0.09) * 1.4)) 0%,
+    rgba(255, 255, 255, calc(var(--lg-surface-alpha, 0.09) * 0.45)) 52%,
+    rgba(var(--lg-accent-rgb, 168, 85, 247), calc(var(--lg-surface-alpha, 0.09) * 0.7)) 100%
+  ) !important;
+  border: 1px solid rgba(255, 255, 255, calc(var(--lg-rim-opacity, 0.58) * 0.55)) !important;
+  box-shadow:
+    0 8px 22px -10px rgba(0, 0, 0, 0.48),
+    inset 0 1px 1px 0 rgba(255, 255, 255, calc(var(--lg-rim-opacity, 0.58) * 0.75)),
+    inset 0 -1px 1.5px 0 rgba(var(--lg-accent-rgb, 168, 85, 247), calc(var(--lg-rim-opacity, 0.58) * 0.4)),
+    inset 0 0 14px 0 rgba(255, 255, 255, calc(var(--lg-inner-glow, 0.22) * 0.35)) !important;
+  color: rgba(255, 255, 255, 0.94) !important;
+}
+html.is-mobile body.theme-light.liquid-glass #favorites-sort-trigger,
+html.is-mobile body.theme-light.liquid-glass #btn-select-favorites,
+html.is-mobile body.theme-light.liquid-glass #btn-download-favorites,
+html.is-mobile body.theme-light.liquid-glass #artists-sort-trigger,
+html.is-mobile body.theme-light.liquid-glass #btn-artists-open-releases,
+html.is-mobile body.theme-light.liquid-glass #albums-sort-trigger,
+html.is-mobile body.theme-light.liquid-glass #btn-refresh-releases,
+html.is-mobile body.theme-light.liquid-glass #btn-home-releases-all {
+  background-color: rgba(255, 255, 255, 0.65) !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+  color: rgba(15, 23, 42, 0.92) !important;
 }
 html.is-mobile:not(.mobile-side-nav) body.liquid-glass aside#sidebar,
 html.is-mobile:not(.mobile-side-nav) body.liquid-glass .sidebar {
@@ -3740,11 +3870,14 @@ html.is-mobile .enc-slide {
 
 /* 1. Top "Итоги года" Round Button */
 html.is-mobile .top-rewind-btn {
-  width: 38px !important;
-  height: 38px !important;
-  min-width: 38px !important;
-  min-height: 38px !important;
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
+  min-height: 40px !important;
+  max-width: 40px !important;
+  max-height: 40px !important;
   padding: 0 !important;
+  margin: 0 !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -3754,6 +3887,7 @@ html.is-mobile .top-rewind-btn {
   color: #f5f3ff !important;
   flex-shrink: 0 !important;
   cursor: pointer;
+  box-sizing: border-box !important;
   box-shadow: 0 4px 16px rgba(139, 92, 246, 0.3);
   transition: transform 0.16s ease, box-shadow 0.2s ease;
 }
@@ -3883,13 +4017,22 @@ html.is-mobile .top-rewind-btn .noctra-beta-badge { display: none !important; }
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 16px 12px 14px;
+  padding: 14px 10px 12px;
   border-radius: 20px;
   background: rgba(255, 255, 255, 0.045);
   border: 1px solid rgba(255, 255, 255, 0.09);
   transition: transform 0.18s ease, border-color 0.2s ease, background 0.2s ease;
-  min-width: 146px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
   cursor: pointer;
+}
+html.is-mobile .fav-artists-row .fav-artist-card-v2 {
+  width: 150px !important;
+  min-width: 150px !important;
+  max-width: 150px !important;
 }
 .fav-artist-card-v2:active { transform: scale(0.97); }
 .fav-artist-fresh-pill {
@@ -3897,11 +4040,15 @@ html.is-mobile .top-rewind-btn .noctra-beta-badge { display: none !important; }
   top: 8px;
   left: 8px;
   z-index: 3;
+  max-width: calc(100% - 44px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 2px 7px;
   border-radius: 999px;
   font-size: 9px;
   font-weight: 800;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   background: linear-gradient(135deg, #38bdf8, #818cf8);
   color: #0b0f1c;
   box-shadow: 0 3px 10px rgba(56, 189, 248, 0.4);
@@ -3927,14 +4074,14 @@ html.is-mobile .top-rewind-btn .noctra-beta-badge { display: none !important; }
   padding: 3px;
   border-radius: 50%;
   background: linear-gradient(135deg, var(--artist-ring-color, #a855f7), rgba(255, 255, 255, 0.22));
-  box-shadow: 0 0 22px color-mix(in srgb, var(--artist-ring-color, #a855f7) 48%, transparent);
-  margin-top: 6px;
+  box-shadow: 0 0 18px color-mix(in srgb, var(--artist-ring-color, #a855f7) 44%, transparent);
+  margin-top: 14px;
   margin-bottom: 10px;
 }
 .fav-artist-card-v2 .fav-artist-circle {
   position: relative;
-  width: 104px;
-  height: 104px;
+  width: clamp(82px, 24vw, 102px);
+  height: clamp(82px, 24vw, 102px);
   border-radius: 50%;
   overflow: hidden;
   background: #141220;
@@ -3952,8 +4099,8 @@ html.is-mobile .top-rewind-btn .noctra-beta-badge { display: none !important; }
   position: absolute;
   right: 4px;
   bottom: 4px;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   border: none;
   background: linear-gradient(135deg, var(--artist-ring-color, #a855f7), #6366f1);
@@ -3968,6 +4115,7 @@ html.is-mobile .top-rewind-btn .noctra-beta-badge { display: none !important; }
   font-size: 13.5px;
   font-weight: 700;
   text-align: center;
+  width: 100%;
   max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
@@ -3979,14 +4127,91 @@ html.is-mobile .top-rewind-btn .noctra-beta-badge { display: none !important; }
   color: rgba(255, 255, 255, 0.58);
   margin-top: 2px;
   text-align: center;
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Artists View Header: clean 2-row responsive layout (no cramped wrapping pill) */
+html.is-mobile #view-artists .view-header {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+  align-items: center !important;
+  gap: 10px 8px !important;
+  margin-bottom: 14px !important;
+}
+html.is-mobile #view-artists .view-header > div:first-child {
+  grid-column: 1 / -1 !important;
+  display: flex !important;
+  align-items: baseline !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  min-width: 0 !important;
+}
+html.is-mobile #view-artists #btn-artists-open-releases {
+  grid-column: 1 !important;
+  grid-row: 2 !important;
+  width: 100% !important;
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 12px !important;
+  border-radius: 999px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+  color: var(--md-sys-color-on-surface) !important;
+  box-sizing: border-box !important;
+}
+html.is-mobile #view-artists #artists-sort-dropdown {
+  grid-column: 2 !important;
+  grid-row: 2 !important;
+  width: 100% !important;
+  min-width: 0 !important;
+}
+html.is-mobile #view-artists #artists-sort-trigger {
+  width: 100% !important;
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 12px !important;
+  font-size: 12px !important;
+  box-sizing: border-box !important;
 }
 
 /* 5. New Releases Home Row & Dedicated View */
-.sp-see-all-btn {
-  margin-left: auto;
-  font-size: 12px;
-  font-weight: 600;
-  opacity: 0.82;
+html.is-mobile .sp-section h2 {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  flex-wrap: nowrap !important;
+}
+.sp-see-all-btn,
+html.is-mobile #btn-home-releases-all {
+  margin-left: auto !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  padding: 0 12px !important;
+  height: 30px !important;
+  min-height: 30px !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  background: rgba(255, 255, 255, 0.07) !important;
+  color: var(--md-sys-color-on-surface, #f8fafc) !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  opacity: 0.92 !important;
+  cursor: pointer;
 }
 .sp-release-card .sp-card-art { position: relative; }
 .sp-release-age-pill {
@@ -4129,17 +4354,20 @@ html.is-mobile .top-rewind-btn .noctra-beta-badge { display: none !important; }
   .release-row-work { flex: 1 1 65%; }
 }
 
-/* 6. Redesigned Mobile Album View (Matches Reference Screenshot) */
+/* 6. Redesigned Mobile Album View (Matches Reference Screenshot & Responsive on All Screens) */
 html.is-mobile #view-album {
-  padding-top: 8px !important;
+  padding-top: 6px !important;
+  overflow-x: hidden !important;
 }
 html.is-mobile .album-top-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 2px 4px 12px;
+  padding: 2px 2px 12px;
   position: relative;
   z-index: 4;
+  width: 100%;
+  box-sizing: border-box;
 }
 html.is-mobile .album-top-bar-title {
   font-size: 16px;
@@ -4154,23 +4382,30 @@ html.is-mobile .album-top-bar-spacer {
 html.is-mobile #view-album .album-layout {
   display: flex !important;
   flex-direction: column !important;
+  align-items: stretch !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  padding: 0 2px 32px !important;
   gap: 16px !important;
+  box-sizing: border-box !important;
 }
 html.is-mobile #view-album .album-side {
   width: 100% !important;
+  max-width: 100% !important;
   position: static !important;
   display: flex !important;
   flex-direction: column !important;
   align-items: stretch !important;
   text-align: left !important;
-  padding: 0 4px !important;
+  padding: 0 2px !important;
   background: transparent !important;
   border: none !important;
   box-shadow: none !important;
+  box-sizing: border-box !important;
 }
 html.is-mobile #view-album .album-cover-wrapper {
-  width: 214px !important;
-  height: 214px !important;
+  width: min(214px, 56vw) !important;
+  height: min(214px, 56vw) !important;
   margin: 4px auto 18px !important;
   border-radius: 22px !important;
   overflow: hidden;
@@ -4181,15 +4416,19 @@ html.is-mobile #view-album .album-info-block {
   flex-direction: column;
   align-items: flex-start;
   width: 100%;
+  max-width: 100%;
   gap: 7px;
+  box-sizing: border-box;
 }
 html.is-mobile #album-detail-title {
-  font-size: 26px !important;
+  font-size: clamp(22px, 6.2vw, 28px) !important;
   font-weight: 800 !important;
   line-height: 1.15 !important;
   text-align: left !important;
   margin: 0 !important;
   letter-spacing: -0.02em;
+  width: 100%;
+  word-break: break-word;
 }
 html.is-mobile .album-artist-row {
   display: flex;
@@ -4197,6 +4436,7 @@ html.is-mobile .album-artist-row {
   gap: 8px;
   justify-content: flex-start;
   flex-wrap: wrap;
+  width: 100%;
 }
 .album-artist-avatar {
   width: 26px;
@@ -4264,42 +4504,160 @@ html.is-mobile #album-detail-count {
 }
 html.is-mobile #view-album .album-actions {
   display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
   align-items: center !important;
   justify-content: space-between !important;
   width: 100% !important;
   gap: 10px !important;
-  margin-top: 8px !important;
+  margin-top: 10px !important;
+  box-sizing: border-box !important;
 }
+html.is-mobile #view-album #btn-play-album,
 html.is-mobile .album-play-pill {
+  width: auto !important;
+  min-width: 128px !important;
+  max-width: 52% !important;
+  height: 46px !important;
+  min-height: 46px !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
   gap: 8px !important;
-  height: 46px !important;
-  min-width: 132px !important;
   padding: 0 22px !important;
   border-radius: 999px !important;
+  background: var(--md-sys-color-primary, #c4b5fd) !important;
+  color: var(--md-sys-color-on-primary, #140f24) !important;
   font-size: 15px !important;
   font-weight: 700 !important;
-  margin-top: 0 !important;
-  box-shadow: 0 8px 24px rgba(139, 92, 246, 0.34);
+  margin: 0 !important;
+  flex: 0 0 auto !important;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--md-sys-color-primary, #a855f7) 36%, transparent) !important;
+}
+html.is-mobile #view-album #btn-play-album svg {
+  width: 16px !important;
+  height: 16px !important;
+  margin-left: 0 !important;
 }
 html.is-mobile .album-actions-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 8px !important;
+  margin-left: auto !important;
+  flex-shrink: 0 !important;
 }
+html.is-mobile #view-album .album-actions #btn-save-album,
+html.is-mobile #view-album .album-actions #btn-download-album,
+html.is-mobile #view-album .album-actions #btn-shuffle-album,
+html.is-mobile #view-album .album-actions #btn-save-mix-playlist,
 html.is-mobile .album-circle-btn {
   width: 44px !important;
   height: 44px !important;
   min-width: 44px !important;
+  min-height: 44px !important;
+  margin: 0 !important;
+  padding: 0 !important;
   border-radius: 50% !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
   background: rgba(255, 255, 255, 0.08) !important;
+  color: rgba(255, 255, 255, 0.92) !important;
+  display: inline-flex;
+  align-items: center !important;
+  justify-content: center !important;
+  flex-shrink: 0 !important;
+  box-sizing: border-box !important;
+}
+html.is-mobile #view-album .album-circle-btn[hidden],
+html.is-mobile #view-album #btn-save-mix-playlist.is-hidden {
+  display: none !important;
+}
+html.is-mobile #view-album .album-tracks-col {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  height: auto !important;
+  overflow: visible !important;
+  box-sizing: border-box !important;
+}
+html.is-mobile #view-album #album-tracks-list {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+html.is-mobile #view-album #album-tracks-list .track-row {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+  padding: 10px 8px !important;
+  gap: 10px !important;
+  border-radius: 16px !important;
+  overflow: hidden !important;
+}
+html.is-mobile #view-album #album-tracks-list .track-row-index {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
+  width: 24px !important;
+  min-width: 24px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  color: rgba(255, 255, 255, 0.52) !important;
+  flex-shrink: 0 !important;
+}
+html.is-mobile #view-album #album-tracks-list .track-row.playing .track-row-index {
+  color: var(--md-sys-color-primary, #c4b5fd) !important;
+}
+html.is-mobile #view-album #album-tracks-list .track-row-info {
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  gap: 2px !important;
+}
+html.is-mobile #view-album #album-tracks-list .track-row-title-line {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+}
+html.is-mobile #view-album #album-tracks-list .track-row-title {
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+html.is-mobile #view-album #album-tracks-list .track-row-sub {
+  font-size: 12.5px !important;
+  color: rgba(255, 255, 255, 0.58) !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  max-width: 100% !important;
+}
+html.is-mobile #view-album #album-tracks-list .track-row-plays {
+  display: none !important;
+}
+html.is-mobile #view-album #album-tracks-list .track-row-actions {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 2px !important;
+  flex-shrink: 0 !important;
+  opacity: 1 !important;
+}
+html.is-mobile #view-album #album-tracks-list .btn-row-add-playlist {
+  display: none !important;
+}
+html.is-mobile #view-album #album-tracks-list .track-row .btn-icon-pill {
+  width: 36px !important;
+  height: 36px !important;
+  min-width: 36px !important;
 }
 html.is-mobile #view-album .track-row.playing {
   background: rgba(255, 255, 255, 0.11) !important;
@@ -4311,11 +4669,29 @@ html.is-mobile #view-album .track-row.playing {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 16px 8px 28px;
+  width: 100%;
+  box-sizing: border-box;
+  word-break: break-word;
+  padding: 16px 6px 28px;
   margin-top: 12px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   font-size: 11.5px;
   color: rgba(255, 255, 255, 0.5);
+}
+
+/* 9. Android WebView Scroll Performance: Zero row fade-in lag, zero invisible thumbnails, zero disappearing layers */
+html.is-mobile .track-row {
+  animation: none !important;
+  opacity: 1 !important;
+  will-change: auto !important;
+  content-visibility: visible !important;
+  contain-intrinsic-size: none !important;
+}
+html.is-mobile :is(.track-row-thumb, .my-wave-track-cover, .quick-play-pill-img):not(.is-loaded) {
+  opacity: 1 !important;
+}
+html.is-mobile .tracks-list {
+  contain: layout style;
 }
 
 /* 7. Noctra Cloud (Supabase) Settings Card */
