@@ -6378,6 +6378,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   let queueEndedToken = -1; // the song the queue ended on with repeat off, see the 'ended' handler
   function togglePlayPause() {
+    if (!state._ncjLocalBypass && window.NoctraConnectJam && window.NoctraConnectJam.isControllingRemote()) {
+      window.NoctraConnectJam.sendRemoteCommand('toggle');
+      return;
+    }
     if (!state.currentTrack) {
       if (state.queue.length > 0) playTrack(state.queue[0]);
       else if (el.nativeAudio && el.nativeAudio.src) {
@@ -6474,6 +6478,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   function playNext() {
+    if (!state._ncjLocalBypass && !state._isNaturalEnding && window.NoctraConnectJam && window.NoctraConnectJam.isControllingRemote()) {
+      window.NoctraConnectJam.sendRemoteCommand('next');
+      return;
+    }
     advancing = true;
     try { playNextSong(); } finally { advancing = false; }
   }
@@ -6525,6 +6533,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   function playPrev() {
+    if (!state._ncjLocalBypass && window.NoctraConnectJam && window.NoctraConnectJam.isControllingRemote()) {
+      window.NoctraConnectJam.sendRemoteCommand('prev');
+      return;
+    }
     if (el.nativeAudio && el.nativeAudio.currentTime > 3) {
       el.nativeAudio.currentTime = 0;
       return;
@@ -8091,6 +8103,39 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (el.searchClearBtn) el.searchClearBtn.classList.add('hidden');
       importSharedPlaylist(query);
       return;
+    }
+    // Noctra Jam invite link or room link pasted into search bar
+    const rawTrimmed = query.trim();
+    if (/^(?:noctra:\/\/jam\?|https?:\/\/[^\s]+\/jam\?)/i.test(rawTrimmed)) {
+      const m = rawTrimmed.match(/[?&]code=([A-Za-z0-9]{4,10})/i);
+      if (m && window.NoctraConnectJam) {
+        window.NoctraConnectJam.openDrawer('jam');
+        window.NoctraConnectJam.joinJam(m[1]);
+        return;
+      }
+    }
+    // External music URL (YouTube Music / YouTube / Spotify / Deezer / Apple Music)
+    if (/(?:https?:\/\/|(?:^|\s)(?:music\.youtube\.com|www\.youtube\.com|youtube\.com|youtu\.be|open\.spotify\.com|deezer\.com|www\.deezer\.com|music\.apple\.com)\/)/i.test(rawTrimmed)) {
+      try {
+        showToast('Открываем ссылку...', 'info');
+        const r = await fetch(`http://127.0.0.1:${state.serverPort}/api/resolve-link?url=${encodeURIComponent(rawTrimmed)}`);
+        const d = await r.json();
+        if (d && d.success) {
+          if (d.kind === 'artist' && d.artist) {
+            openArtistProfile(d.artist.name || d.artist.channelId || '', { id: d.artist.channelId || '' });
+            return;
+          }
+          if (d.kind === 'album' && d.album && typeof openAlbum === 'function') {
+            openAlbum(d.album);
+            return;
+          }
+          if (d.kind === 'track' && d.track) {
+            playTrack(d.track, [d.track], 0);
+            showToast(`Включаем: ${d.track.title}`, 'success');
+            return;
+          }
+        }
+      } catch (_) {}
     }
 
     const searchToken = (state.searchToken || 0) + 1;
@@ -22021,6 +22066,76 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // ---- Core API for the iPhone interface (mobile/ui), which draws its own screens on this engine ----
   const savePlaylists = () => { localStorage.setItem('devsize_playlists', JSON.stringify(state.playlists)); renderPlaylistsList(); window.dispatchEvent(new Event('muriel:library')); };
+  window.NoctraPlaybackBridge = {
+    getServerPort: () => state.serverPort || 19742,
+    getFullState: () => {
+      const audio = el.nativeAudio;
+      const dur = audio && Number.isFinite(audio.duration) ? audio.duration : 0;
+      const isPlaying = audio && audio.getAttribute('src') ? !audio.paused : Boolean(state.isPlaying);
+      return {
+        track: state.currentTrack || null,
+        queue: Array.isArray(state.queue) ? state.queue : [],
+        queueIndex: Number.isInteger(state.queueIndex) ? state.queueIndex : -1,
+        isPlaying,
+        currentTime: audio && Number.isFinite(audio.currentTime) ? audio.currentTime : 0,
+        duration: dur > 0 ? dur : ((state.currentTrack && state.currentTrack.duration) || 0),
+        volume: audio ? audio.volume : 0.85,
+        isShuffle: Boolean(state.isShuffle),
+        isRepeat: Boolean(state.repeatMode && state.repeatMode !== 'off')
+      };
+    },
+    applyRemoteTrack: (track, queue, queueIndex, positionSec, shouldPlay) => {
+      if (!track) return;
+      const q = Array.isArray(queue) && queue.length ? queue : [track];
+      const idx = Number.isInteger(queueIndex) && queueIndex >= 0 && queueIndex < q.length ? queueIndex : 0;
+      playTrack(q[idx] || track, q, idx);
+      const audio = el.nativeAudio;
+      if (audio) {
+        const applyPos = () => {
+          try {
+            if (positionSec > 1 && Number.isFinite(audio.duration) && positionSec < audio.duration) audio.currentTime = positionSec;
+            if (shouldPlay === false) pauseSmooth();
+          } catch (_) {}
+        };
+        if (audio.readyState >= 1) setTimeout(applyPos, 250);
+        else audio.addEventListener('loadedmetadata', applyPos, { once: true });
+      }
+    },
+    pauseLocal: () => { try { if (state.isPlaying || (el.nativeAudio && !el.nativeAudio.paused)) pauseSmooth(); } catch (_) {} },
+    playLocal: () => { try { playSmooth(); } catch (_) {} },
+    toggleLocal: () => { state._ncjLocalBypass = true; try { togglePlayPause(); } catch (_) {} finally { state._ncjLocalBypass = false; } },
+    nextLocal: () => { state._ncjLocalBypass = true; try { playNext(); } catch (_) {} finally { state._ncjLocalBypass = false; } },
+    prevLocal: () => { state._ncjLocalBypass = true; try { playPrev(); } catch (_) {} finally { state._ncjLocalBypass = false; } },
+    seekLocal: (sec) => {
+      const audio = el.nativeAudio;
+      if (!audio) return;
+      try {
+        const lim = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : sec;
+        audio.currentTime = Math.max(0, Math.min(Number(sec) || 0, lim));
+      } catch (_) {}
+    },
+    setVolumeLocal: (vol) => {
+      const v = Math.max(0, Math.min(1, Number(vol)));
+      try { if (el.nativeAudio) el.nativeAudio.volume = v; } catch (_) {}
+    },
+    addToQueueLocal: (track) => {
+      if (track) {
+        state.queue.push(track);
+        updateQueueBadge();
+        window.dispatchEvent(new Event('muriel:queue'));
+      }
+    },
+    setOutputDevice: async (sinkId) => {
+      try {
+        if (el.nativeAudio && typeof el.nativeAudio.setSinkId === 'function') {
+          await el.nativeAudio.setSinkId(sinkId || 'default');
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    }
+  };
+
   window.MurielCore = {
     state,
     audio: el.nativeAudio,

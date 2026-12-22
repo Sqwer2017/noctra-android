@@ -334,6 +334,41 @@
     return () => dirtyListeners.delete(fn);
   }
 
+  function trackStorageWrite(key, prevVal, nextVal) {
+    if (applyingSync) return;
+    const k = String(key || '');
+    if (!k || isIgnoredSyncKey(k)) return;
+    const nextStr = String(nextVal);
+    if (prevVal === nextStr) return;
+    const now = Date.now();
+    const meta = getMeta();
+    meta.keyUpdatedAt[k] = now;
+    if (!meta.dirty) {
+      meta.dirty = true;
+      meta.dirtyAt = now;
+    }
+    if (prevVal !== null && prevVal !== undefined && TOMBSTONE_BUCKETS[k]) {
+      try { recordDeletionTombstones(k, String(prevVal), nextStr, now); } catch (_) {}
+    }
+    persistMetaSoon();
+    emitDirty(k);
+  }
+
+  function trackStorageRemove(key) {
+    if (applyingSync) return;
+    const k = String(key || '');
+    if (!k || isIgnoredSyncKey(k)) return;
+    const now = Date.now();
+    const meta = getMeta();
+    meta.keyUpdatedAt[k] = now;
+    if (!meta.dirty) {
+      meta.dirty = true;
+      meta.dirtyAt = now;
+    }
+    persistMetaSoon();
+    emitDirty(k);
+  }
+
   function installStorageHooks() {
     if (typeof Storage === 'undefined' || root.__noctraSyncStorageHooked) return;
     root.__noctraSyncStorageHooked = true;
@@ -513,10 +548,9 @@
     }
 
     // Mirror unified Saved Albums & Followed/Favorite Artists across PC (riff_*) and Android (muriel_*) keys
-    const combinePair = (k1, k2, bucket, normFn) => {
+    const combinePair = (k1, k2, normFn) => {
       const a1 = safeParse(lightDump[k1], []);
       const a2 = safeParse(lightDump[k2], []);
-      const tomb = (meta.tombstones && meta.tombstones[bucket]) || {};
       const combined = [];
       const byId = new Map();
       const ingest = (rawItem) => {
@@ -524,9 +558,6 @@
         if (!it) return;
         const id = itemIdOf(k1, it);
         if (!id) return;
-        const deletedAt = Number(tomb[id]) || 0;
-        const itemTs = Number(it && (it.addedAt || it.updatedAt || it.ts)) || 0;
-        if (deletedAt > 0 && (!itemTs || deletedAt >= itemTs)) return;
         const prevIdx = byId.get(id);
         if (prevIdx === undefined) {
           byId.set(id, combined.length);
@@ -551,8 +582,8 @@
         lightDump[k2] = s;
       }
     };
-    combinePair('riff_saved_albums', 'muriel_saved_albums', 'albums', null);
-    combinePair('riff_favorite_artists', 'muriel_followed_artists', 'artists', normalizeArtistEntry);
+    combinePair('riff_saved_albums', 'muriel_saved_albums', null);
+    combinePair('riff_favorite_artists', 'muriel_followed_artists', normalizeArtistEntry);
 
     const mediaHash = computeMediaHash(mediaStorage, extraMedia);
     const shouldEmitMedia = Boolean(mediaHash) && (forceIncludeMedia || mediaHash !== meta.lastUploadedMediaHash);
@@ -783,6 +814,16 @@
       mergedProg.tracksByDay = mergeNumericMapMax(a.tracksByDay, b.tracksByDay);
       mergedProg.favoritesByDay = mergeNumericMapMax(a.favoritesByDay, b.favoritesByDay);
       mergedProg.favoriteXpTrackIds = Object.assign({}, b.favoriteXpTrackIds || {}, a.favoriteXpTrackIds || {});
+
+      // Ensure active daily progress from either device is always reflected in streak maps!
+      [a.daily, b.daily].forEach((d) => {
+        if (!d || typeof d !== 'object' || !d.date || !/^\d{4}-\d{2}-\d{2}$/.test(String(d.date))) return;
+        const dk = String(d.date);
+        const mins = (Number(d.listenedSeconds) || 0) / 60;
+        const trk = Number(d.completedTracks) || 0;
+        if (mins > 0) mergedProg.historyMap[dk] = Math.max(Number(mergedProg.historyMap[dk]) || 0, mins);
+        if (trk > 0) mergedProg.tracksByDay[dk] = Math.max(Number(mergedProg.tracksByDay[dk]) || 0, trk);
+      });
 
       const ca = (a.counters && typeof a.counters === 'object') ? a.counters : {};
       const cb = (b.counters && typeof b.counters === 'object') ? b.counters : {};
@@ -1048,14 +1089,38 @@
       cloudNeedsPush = true;
     }
 
-    // 5. Profile XP / TracksByDay
+    // 5. Profile XP / TracksByDay (plus lossless backfill from synced listening history so streaks never drop!)
     const cProfRaw = cloudStore.riff_profile_v1 || cloudStore.muriel_profile_v1 || cloudStore.devsize_pc_profile_v1;
     const lProfRaw = currentLocal.riff_profile_v1 || currentLocal.muriel_profile_v1 || currentLocal.devsize_pc_profile_v1;
     if (cProfRaw !== undefined) {
       const mergedProf = mergeProfileStats(safeParse(lProfRaw, null), safeParse(cProfRaw, null));
       if (mergedProf) {
+        // Backfill active streak days from merged devsize_history timestamps (if any mobile/PC plays lacked tracksByDay)
+        try {
+          const histArr = safeParse(updatesToWrite.devsize_history || currentLocal.devsize_history, []);
+          if (Array.isArray(histArr) && mergedProf.progression && typeof mergedProf.progression === 'object') {
+            if (!mergedProf.progression.tracksByDay || typeof mergedProf.progression.tracksByDay !== 'object') {
+              mergedProf.progression.tracksByDay = {};
+            }
+            const byDay = {};
+            for (let i = 0; i < histArr.length; i++) {
+              const ts = Number(histArr[i] && (histArr[i].playedAt || histArr[i].timestamp)) || 0;
+              if (ts > 1600000000000) {
+                const dt = new Date(ts);
+                const dk = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+                byDay[dk] = (byDay[dk] || 0) + 1;
+              }
+            }
+            for (const dk of Object.keys(byDay)) {
+              if ((Number(mergedProf.progression.tracksByDay[dk]) || 0) < byDay[dk]) {
+                mergedProf.progression.tracksByDay[dk] = byDay[dk];
+              }
+            }
+          }
+        } catch (_) {}
         const s = JSON.stringify(mergedProf);
         if (s !== currentLocal.riff_profile_v1) updatesToWrite.riff_profile_v1 = s;
+        if (s !== currentLocal.muriel_profile_v1) updatesToWrite.muriel_profile_v1 = s;
         if (s !== normalizeVal(cProfRaw)) cloudNeedsPush = true;
       }
     } else if (lProfRaw) {
@@ -1262,16 +1327,12 @@
 
   function notifyAppReloaded() {
     try {
-      if (root.NoctraXP && typeof root.NoctraXP.reloadFromStorage === 'function') root.NoctraXP.reloadFromStorage();
-    } catch (_) {}
-    try {
       if (root.MurielEncore && typeof root.MurielEncore.refresh === 'function') root.MurielEncore.refresh();
     } catch (_) {}
     try {
       if (root.MurielCore && typeof root.MurielCore.reloadSyncedData === 'function') root.MurielCore.reloadSyncedData();
     } catch (_) {}
     try { root.dispatchEvent(new Event('muriel:account-imported')); } catch (_) {}
-    try { root.dispatchEvent(new Event('noctra:cloud-synced')); } catch (_) {}
     try { root.dispatchEvent(new Event('noctra:xp')); } catch (_) {}
   }
 
@@ -1288,6 +1349,8 @@
     markSynced,
     markMediaDownloaded,
     notifyAppReloaded,
-    persistMetaNow
+    persistMetaNow,
+    trackStorageWrite,
+    trackStorageRemove
   };
 })(typeof window !== 'undefined' ? window : globalThis);

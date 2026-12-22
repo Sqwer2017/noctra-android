@@ -6521,6 +6521,10 @@ const server = http.createServer(guardHandler(async (req, res) => {
     return getNoctraExt().handleSearchSuggestions(req, res, parsedUrl.query.q || '');
   }
 
+  if (parsedUrl.pathname === '/api/resolve-link') {
+    return getNoctraExt().handleResolveLink(req, res, parsedUrl.query.url || '');
+  }
+
   if (parsedUrl.pathname === '/api/new-releases' && req.method === 'POST') {
     let body = '';
     req.on('data', chunk => { if (res.writableEnded) return; body += chunk; if (body.length > MAX_BODY_BYTES) { body = ''; req.removeAllListeners('data'); req.removeAllListeners('end'); res.writeHead(413, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ success: false, error: 'payload too large' })); req.resume(); } });

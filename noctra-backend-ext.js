@@ -1993,13 +1993,155 @@ function createNoctraBackendExt(deps) {
     return res.end(JSON.stringify({ success: true, plays: results }));
   }
 
+  function extractFirstCleanUrl(raw) {
+    const trimmed = String(raw || '').trim().replace(/^["']+|["']+$/g, '').trim();
+    if (!trimmed) return '';
+    let idx = trimmed.indexOf('https://');
+    if (idx === -1) idx = trimmed.indexOf('http://');
+    let candidate = idx >= 0 ? trimmed.slice(idx) : (/^(?:music\.youtube\.com|www\.youtube\.com|youtube\.com|youtu\.be|open\.spotify\.com|deezer\.com|www\.deezer\.com|soundcloud\.com|music\.apple\.com)\//i.test(trimmed) ? 'https://' + trimmed : '');
+    if (!candidate) return '';
+    let tok = candidate.split(/\s+/)[0] || candidate;
+    const after = tok.startsWith('https://') ? 8 : 7;
+    if (tok.length > after) {
+      const rest = tok.slice(after);
+      let dup = rest.indexOf('https://');
+      if (dup === -1) dup = rest.indexOf('http://');
+      if (dup >= 0) tok = tok.slice(0, after + dup);
+    }
+    return tok.replace(/["')\].,]+$/, '');
+  }
+
+  async function handleResolveLink(req, res, rawUrl) {
+    const clean = extractFirstCleanUrl(rawUrl);
+    if (!clean) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: 'Invalid URL' }));
+    }
+    try {
+      const u = new URL(clean);
+      const host = (u.hostname || '').toLowerCase();
+      const pathname = u.pathname || '';
+      const qp = u.searchParams;
+
+      // 1. YouTube Music / YouTube
+      if (host.includes('youtube.com') || host === 'youtu.be') {
+        const chMatch = pathname.match(/\/channel\/(UC[A-Za-z0-9_-]{18,30})/);
+        if (chMatch) {
+          const chId = chMatch[1];
+          const bj = await ytmBrowseRequest(chId, '', 5500).catch(() => null);
+          const hdr = bj?.header?.musicImmersiveHeaderRenderer || bj?.header?.musicVisualHeaderRenderer || {};
+          const name = stripTopic((hdr.title?.runs || []).map(r => r.text).join('')) || chId;
+          const thumbs = hdr.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || hdr.foregroundThumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || [];
+          const avatar = thumbs.length ? upgradeArtworkUrl(thumbs[thumbs.length - 1].url) : '';
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ success: true, kind: 'artist', source: 'ytmusic', artist: { name, channelId: chId, avatar } }));
+        }
+        const albMatch = pathname.match(/\/browse\/(MPREb_[A-Za-z0-9_-]+)/);
+        if (albMatch) {
+          const bid = albMatch[1];
+          const bj = await ytmBrowseRequest(bid, '', 5500).catch(() => null);
+          const hdr = bj?.header?.musicDetailHeaderRenderer || bj?.header?.musicResponsiveHeaderRenderer || {};
+          const title = (hdr.title?.runs || []).map(r => r.text).join('').trim() || 'Album';
+          const artist = stripTopic(((hdr.straplineTextOne || hdr.subtitle)?.runs || []).map(r => r.text).join(''));
+          const thumbs = hdr.thumbnail?.croppedSquareThumbnailRenderer?.thumbnail?.thumbnails || hdr.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || [];
+          const cover = thumbs.length ? upgradeArtworkUrl(thumbs[thumbs.length - 1].url) : '';
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ success: true, kind: 'album', source: 'ytmusic', album: { id: 'ytm_' + bid, albumBrowseId: bid, title, artist, cover, type: 'Album' } }));
+        }
+        const vid = (qp.get('v') && qp.get('v').length === 11) ? qp.get('v') : (host === 'youtu.be' ? pathname.replace(/^\//, '').split('/')[0] : (pathname.startsWith('/shorts/') ? pathname.slice(8).split('/')[0] : ''));
+        if (vid && vid.length === 11) {
+          let title = vid, artist = 'YouTube', thumb = `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
+          try {
+            const oe = await fetchJson(`https://www.youtube.com/oembed?url=${encodeURIComponent('https://www.youtube.com/watch?v=' + vid)}&format=json`, 3500);
+            if (oe?.title) title = String(oe.title).trim();
+            if (oe?.author_name) artist = stripTopic(oe.author_name);
+            if (oe?.thumbnail_url) thumb = upgradeArtworkUrl(oe.thumbnail_url);
+          } catch (_) {}
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ success: true, kind: 'track', source: 'youtube', track: { id: vid, title, artist, duration: 180, thumbnail: thumb, url: `https://www.youtube.com/watch?v=${vid}`, platform: 'youtube' } }));
+        }
+      }
+
+      // 2. Deezer
+      if (host.includes('deezer.com')) {
+        const dm = pathname.match(/\/(artist|album|track)\/(\d+)/);
+        if (dm) {
+          const [, kind, did] = dm;
+          const dz = await fetchJson(`https://api.deezer.com/${kind}/${did}`, 4500).catch(() => null);
+          if (dz && !dz.error) {
+            if (kind === 'artist') {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              return res.end(JSON.stringify({ success: true, kind: 'artist', source: 'deezer', artist: { name: dz.name || '', avatar: upgradeArtworkUrl(dz.picture_xl || dz.picture_big || '') } }));
+            }
+            if (kind === 'album') {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              return res.end(JSON.stringify({ success: true, kind: 'album', source: 'deezer', album: { id: did, title: dz.title || '', artist: dz.artist?.name || '', cover: upgradeArtworkUrl(dz.cover_xl || dz.cover_big || ''), type: 'Album' } }));
+            }
+            if (kind === 'track') {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              return res.end(JSON.stringify({ success: true, kind: 'track', source: 'deezer', track: { id: 'dz_' + did, title: dz.title || '', artist: dz.artist?.name || '', album: dz.album?.title || '', isrc: dz.isrc || '', duration: dz.duration || 180, thumbnail: upgradeArtworkUrl(dz.album?.cover_xl || dz.album?.cover_big || ''), platform: 'ytmusic' } }));
+            }
+          }
+        }
+      }
+
+      // 3. Spotify (oEmbed)
+      if (host.includes('spotify.com')) {
+        const sm = pathname.match(/\/(artist|album|track)\/([A-Za-z0-9]+)/);
+        if (sm) {
+          const [, kind, spId] = sm;
+          const canon = `https://open.spotify.com/${kind}/${spId}`;
+          const oe = await fetchJson(`https://open.spotify.com/oembed?url=${encodeURIComponent(canon)}`, 4000).catch(() => null);
+          if (oe && oe.title) {
+            if (kind === 'artist') {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              return res.end(JSON.stringify({ success: true, kind: 'artist', source: 'spotify', artist: { name: oe.title, avatar: oe.thumbnail_url || '' } }));
+            }
+            if (kind === 'album') {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              return res.end(JSON.stringify({ success: true, kind: 'album', source: 'spotify', album: { id: 'sp_' + spId, title: oe.title, artist: '', cover: oe.thumbnail_url || '', type: 'Album' } }));
+            }
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ success: true, kind: 'track', source: 'spotify', track: { id: 'sp_' + spId, title: oe.title, artist: '', thumbnail: oe.thumbnail_url || '', duration: 0, platform: 'ytmusic', searchQuery: oe.title } }));
+          }
+        }
+      }
+
+      // 4. Apple Music
+      if (host.includes('music.apple.com')) {
+        const lookupId = qp.get('i') || pathname.replace(/\/$/, '').split('/').pop();
+        if (lookupId && /^\d{5,}$/.test(lookupId)) {
+          const it = await fetchJson(`https://itunes.apple.com/lookup?id=${lookupId}`, 4500).catch(() => null);
+          const first = it?.results?.[0];
+          if (first) {
+            if (first.wrapperType === 'artist') {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              return res.end(JSON.stringify({ success: true, kind: 'artist', source: 'apple', artist: { name: first.artistName || '', avatar: '' } }));
+            }
+            if (first.wrapperType === 'collection') {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              return res.end(JSON.stringify({ success: true, kind: 'album', source: 'apple', album: { id: lookupId, title: first.collectionName || '', artist: first.artistName || '', cover: upgradeArtworkUrl(first.artworkUrl100 || ''), type: 'Album' } }));
+            }
+            if (first.wrapperType === 'track') {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              return res.end(JSON.stringify({ success: true, kind: 'track', source: 'apple', track: { id: 'it_' + lookupId, title: first.trackName || '', artist: first.artistName || '', album: first.collectionName || '', duration: Math.round((first.trackTimeMillis || 0) / 1000), thumbnail: upgradeArtworkUrl(first.artworkUrl100 || ''), platform: 'ytmusic' } }));
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ success: false, error: 'Could not resolve link' }));
+  }
+
   return {
     handleSearchSuggestions,
     handleEnhancedYtmSearch,
     enrichArtistProfile,
     handleEnhancedAlbumTracks,
     handleNewReleases,
-    handleTracksPlaysBatch
+    handleTracksPlaysBatch,
+    handleResolveLink
   };
 }
 

@@ -32,6 +32,7 @@
   let lastErrorMsg = '';
   let lastInfoMsg = '';
   let bundledConfig = null;
+  let refreshInFlight = null;
 
   function getLang() {
     const l = (localStorage.getItem('muriel_ui_lang') || localStorage.getItem('riff_ui_lang') || 'en').toLowerCase();
@@ -179,28 +180,40 @@
   async function ensureFreshSession() {
     let sess = getSession();
     if (!sess) return null;
-    if (sess.expires_at && sess.expires_at > Date.now() + 60000) {
+    if (sess.expires_at && sess.expires_at > Date.now() + 90000) {
       return sess;
     }
     if (!sess.refresh_token) {
       clearSession();
       throw new Error(txt('Session expired. Please sign in again.', 'Сессия истекла. Войдите снова.'));
     }
-    try {
-      const refreshed = await sbAuthRequest('/token?grant_type=refresh_token', {
-        refresh_token: sess.refresh_token
-      });
-      sess = saveSession(refreshed);
-      return sess;
-    } catch (err) {
-      const msg = String((err && err.message) || '');
-      if (/invalid|expired|revoked|not found/i.test(msg)) {
-        clearSession();
-        disconnectRealtime();
-        updateUI();
-      }
-      throw err;
+    if (refreshInFlight) {
+      return refreshInFlight;
     }
+    const usedRefreshToken = sess.refresh_token;
+    refreshInFlight = (async () => {
+      try {
+        const refreshed = await sbAuthRequest('/token?grant_type=refresh_token', {
+          refresh_token: usedRefreshToken
+        });
+        return saveSession(refreshed);
+      } catch (err) {
+        const latest = getSession();
+        if (latest && latest.refresh_token && latest.refresh_token !== usedRefreshToken && latest.expires_at > Date.now() + 30000) {
+          return latest;
+        }
+        const msg = String((err && err.message) || '');
+        if (/invalid|expired|revoked|not found|already_used/i.test(msg)) {
+          clearSession();
+          disconnectRealtime();
+          updateUI();
+        }
+        throw err;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+    return refreshInFlight;
   }
 
   async function sbRest(path, options = {}) {
@@ -880,6 +893,8 @@
     getConfig,
     saveConfig,
     getSession,
+    ensureFreshSession,
+    sbRest,
     signIn,
     signUp,
     signOut,
