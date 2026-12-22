@@ -95,6 +95,10 @@ public class MediaControlsPlugin extends Plugin {
     static volatile Notification notification;
     // a song is playing or the next one is on its way
     static volatile boolean playing;
+    // Noctra Connect / Jam standby: keeps CPU, Wi-Fi, WebView timers & foreground service alive while screen is off
+    static volatile boolean connectStandby;
+    private String connectStatusTitle = "NoctraCloud Connect";
+    private String connectStatusText = "В сети • Доступно управление с других устройств";
 
     private MediaSessionCompat session;
     private final ExecutorService artLoader = Executors.newSingleThreadExecutor();
@@ -116,7 +120,24 @@ public class MediaControlsPlugin extends Plugin {
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Runnable releaseLater = this::releaseLocks;
+    private final Runnable releaseLater = () -> {
+        if (!playing && !connectStandby) releaseLocks();
+    };
+    private final Runnable connectHeartbeat = new Runnable() {
+        @Override
+        public void run() {
+            if (!connectStandby && !playing) return;
+            holdLocks();
+            keepWebViewAwake();
+            if (connectStandby) {
+                JSObject tick = new JSObject();
+                tick.put("ts", System.currentTimeMillis());
+                tick.put("playing", playing);
+                notifyListeners("connectTick", tick);
+            }
+            handler.postDelayed(this, 15_000);
+        }
+    };
     // the page's play state at the last update: the Live Update's clock runs from it
     private boolean nowPlaying;
     private long positionMs;
@@ -231,7 +252,7 @@ public class MediaControlsPlugin extends Plugin {
             loadArtwork(art);
         }
         playing = nowPlaying || loading;
-        if (playing) holdLocks();
+        if (playing || connectStandby) holdLocks();
         else {
             handler.removeCallbacks(releaseLater);
             handler.postDelayed(releaseLater, LOCK_RELEASE_MS);
@@ -262,6 +283,59 @@ public class MediaControlsPlugin extends Plugin {
     @PluginMethod
     public void stop(PluginCall call) {
         shutdown();
+        call.resolve();
+    }
+
+    private void keepWebViewAwake() {
+        try {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                android.webkit.WebView wv = getBridge().getWebView();
+                wv.onResume();
+                wv.resumeTimers();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    @PluginMethod
+    public void setConnectStandby(PluginCall call) {
+        boolean en = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        String stTitle = call.getString("title", "");
+        String stText = call.getString("subtitle", "");
+        if (stTitle != null && !stTitle.isEmpty()) connectStatusTitle = stTitle;
+        if (stText != null && !stText.isEmpty()) connectStatusText = stText;
+        connectStandby = en;
+        handler.removeCallbacks(connectHeartbeat);
+        if (en) {
+            holdLocks();
+            keepWebViewAwake();
+            if (session != null) session.setActive(true);
+            refreshNotification();
+            handler.postDelayed(connectHeartbeat, 15_000);
+        } else if (!playing) {
+            handler.removeCallbacks(releaseLater);
+            handler.postDelayed(releaseLater, LOCK_RELEASE_MS);
+            if (title.isEmpty()) {
+                Context ctx = getContext();
+                try { ctx.stopService(new Intent(ctx, PlaybackService.class)); } catch (Exception ignored) {}
+                try { ctx.getSystemService(NotificationManager.class).cancel(NOTIFICATION_ID); } catch (Exception ignored) {}
+            } else {
+                refreshNotification();
+            }
+        }
+        JSObject res = new JSObject();
+        res.put("standby", connectStandby);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void wakeForRemotePlay(PluginCall call) {
+        if (!playing) {
+            playing = true;
+        }
+        holdLocks();
+        keepWebViewAwake();
+        if (session != null) session.setActive(true);
+        refreshNotification();
         call.resolve();
     }
 
@@ -428,13 +502,13 @@ public class MediaControlsPlugin extends Plugin {
         return b.build();
     }
 
-    // posts the notification; while playing, the service holds it as its foreground notification
+    // posts the notification; while playing or in Connect standby, the service holds it as its foreground notification
     private synchronized void refreshNotification() {
         Context ctx = getContext();
         notification = buildNotification(ctx);
         Intent service = new Intent(ctx, PlaybackService.class).setAction(PlaybackService.ACTION_REFRESH);
         try {
-            if (playing) ContextCompat.startForegroundService(ctx, service.putExtra(PlaybackService.EXTRA_FOREGROUND, true));
+            if (playing || connectStandby) ContextCompat.startForegroundService(ctx, service.putExtra(PlaybackService.EXTRA_FOREGROUND, true));
             else if (PlaybackService.running) ctx.startService(service);
             else ctx.getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification);
         } catch (Exception e) {
@@ -452,6 +526,20 @@ public class MediaControlsPlugin extends Plugin {
     }
 
     private Notification buildNotification(Context ctx) {
+        if (title == null || title.isEmpty()) {
+            return new NotificationCompat.Builder(ctx, CHANNEL)
+                    .setSmallIcon(R.drawable.ic_stat_muriel)
+                    .setContentTitle(connectStatusTitle)
+                    .setContentText(connectStatusText)
+                    .setContentIntent(openApp(ctx))
+                    .setDeleteIntent(PlaybackService.intent(ctx, PlaybackService.ACTION_DISMISS, 4))
+                    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                    .setOnlyAlertOnce(true)
+                    .setShowWhen(false)
+                    .setSilent(true)
+                    .setOngoing(connectStandby || playing)
+                    .build();
+        }
         NotificationCompat.Builder b = new NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_muriel)
                 .setContentTitle(title)
@@ -463,7 +551,7 @@ public class MediaControlsPlugin extends Plugin {
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setSilent(true)
-                .setOngoing(playing)
+                .setOngoing(playing || connectStandby)
                 // Custom Noctra icons + Favorite heart action
                 .addAction(favorite ? R.drawable.ic_favorite_on : R.drawable.ic_favorite_off,
                         favorite ? "Remove from favorites" : "Add to favorites",
@@ -675,6 +763,8 @@ public class MediaControlsPlugin extends Plugin {
 
     void shutdown() {
         playing = false;
+        connectStandby = false;
+        handler.removeCallbacks(connectHeartbeat);
         releaseLocks();
         Context ctx = getContext();
         if (session != null) session.setActive(false);

@@ -8104,15 +8104,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       importSharedPlaylist(query);
       return;
     }
-    // Noctra Jam invite link or room link pasted into search bar
+    // Noctra deep link / HTTPS open.html link / Jam invite link pasted into search bar
     const rawTrimmed = query.trim();
-    if (/^(?:noctra:\/\/jam\?|https?:\/\/[^\s]+\/jam\?)/i.test(rawTrimmed)) {
-      const m = rawTrimmed.match(/[?&]code=([A-Za-z0-9]{4,10})/i);
-      if (m && window.NoctraConnectJam) {
-        window.NoctraConnectJam.openDrawer('jam');
-        window.NoctraConnectJam.joinJam(m[1]);
-        return;
-      }
+    if (typeof handleNoctraDeepLink === 'function' && handleNoctraDeepLink(rawTrimmed)) {
+      return;
     }
     // External music URL (YouTube Music / YouTube / Spotify / Deezer / Apple Music)
     if (/(?:https?:\/\/|(?:^|\s)(?:music\.youtube\.com|www\.youtube\.com|youtube\.com|youtu\.be|open\.spotify\.com|deezer\.com|www\.deezer\.com|music\.apple\.com)\/)/i.test(rawTrimmed)) {
@@ -10356,7 +10351,176 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     return true;
   }
-  window.addEventListener('muriel:deeplink', (e) => { if (/^muriel:\/\/playlist/i.test(String(e.detail || ''))) importSharedPlaylist(e.detail); });
+  const DEFAULT_NOCTRA_SHARE_PAGE = 'https://sqwer2017.github.io/noctra-android/open.html';
+
+  function getNoctraShareBaseUrl() {
+    try {
+      const custom = String(localStorage.getItem('noctra_share_base_url') || '').trim().replace(/\/+$/, '');
+      if (custom && /^https?:\/\//i.test(custom)) return custom;
+    } catch (_) {}
+    return DEFAULT_NOCTRA_SHARE_PAGE;
+  }
+
+  function buildNoctraDeepLink(kind, data) {
+    if (!data) return '';
+    const params = new URLSearchParams();
+    const shareBase = getNoctraShareBaseUrl();
+    const makeUrl = (type) => {
+      if (!shareBase) return `noctra://${type}?${params.toString()}`;
+      if (/\.html$/i.test(shareBase)) {
+        const out = new URLSearchParams();
+        out.set('type', type);
+        params.forEach((v, k) => out.set(k, v));
+        return `${shareBase}?${out.toString()}`;
+      }
+      return `${shareBase}/${type}?${params.toString()}`;
+    };
+
+    if (kind === 'jam') {
+      const code = typeof data === 'string' ? data : (data.code || '');
+      if (!code) return '';
+      params.set('code', String(code).trim().toUpperCase());
+      return makeUrl('jam');
+    }
+    if (kind === 'track') {
+      if (data.id) params.set('id', String(data.id));
+      if (data.title) params.set('title', String(data.title));
+      if (data.artist) params.set('artist', String(data.artist));
+      if (data.album) params.set('album', String(data.album));
+      if (data.platform) params.set('platform', String(data.platform));
+      if (data.duration) params.set('duration', String(Math.round(Number(data.duration) || 0)));
+      const cov = String(data.thumbnail || data.cover || '').trim();
+      if (cov && /^https?:\/\//i.test(cov) && cov.length < 320) params.set('cover', cov);
+      return makeUrl('track');
+    }
+    if (kind === 'album') {
+      if (data.id) params.set('id', String(data.id));
+      if (data.title) params.set('title', String(data.title));
+      if (data.artist) params.set('artist', String(data.artist));
+      if (data.cover && /^https?:\/\//i.test(String(data.cover))) params.set('cover', String(data.cover));
+      return makeUrl('album');
+    }
+    if (kind === 'artist') {
+      const nm = typeof data === 'string' ? data : (data.name || '');
+      if (!nm) return '';
+      params.set('name', String(nm));
+      return makeUrl('artist');
+    }
+    if (kind === 'profile') {
+      const nm = (data && data.name) || localStorage.getItem('muriel_user_nickname') || 'User';
+      const handle = (data && data.handle) || localStorage.getItem('muriel_user_handle') || '';
+      params.set('name', String(nm));
+      if (handle) params.set('handle', String(handle));
+      return makeUrl('profile');
+    }
+    return '';
+  }
+  window.buildNoctraDeepLink = buildNoctraDeepLink;
+
+  async function copyNoctraDeepLink(kind, data) {
+    const link = buildNoctraDeepLink(kind, data);
+    if (!link) return;
+    try {
+      if (navigator.share && /Android|iPhone|iPad/i.test(navigator.userAgent || '')) {
+        await navigator.share({ title: 'Noctra Music', url: link });
+        return;
+      }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+    try {
+      await navigator.clipboard.writeText(link);
+      showToast('Ссылка Noctra скопирована!', 'success');
+    } catch (_) {}
+  }
+  window.copyNoctraDeepLink = copyNoctraDeepLink;
+
+  function handleNoctraDeepLink(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return false;
+    const trimmed = rawUrl.trim();
+    if (/^(?:noctra|muriel):\/\/playlist/i.test(trimmed) || (/\/open\.html\b/i.test(trimmed) && /[?#&]p=[yzj]/i.test(trimmed))) {
+      importSharedPlaylist(trimmed);
+      return true;
+    }
+    const isCustomScheme = /^(?:noctra|muriel):\/\//i.test(trimmed);
+    const isOpenHtml = /^https?:\/\/[^\s]+\/open\.html\b/i.test(trimmed);
+    const isShareHttp = /^https?:\/\/[^\s]+\/(?:functions\/v1\/share\/)?(track|album|artist|profile|jam)\?/i.test(trimmed);
+    if (!isCustomScheme && !isOpenHtml && !isShareHttp) return false;
+    try {
+      const u = new URL(trimmed);
+      const p = u.searchParams;
+      let kind = '';
+      if (isCustomScheme) {
+        kind = (u.hostname || u.pathname.replace(/^\/+/, '')).toLowerCase();
+      } else if (isOpenHtml) {
+        kind = (p.get('type') || (p.get('code') ? 'jam' : '')).toLowerCase();
+      } else {
+        const segs = u.pathname.split('/').filter(Boolean);
+        kind = (segs[segs.length - 1] || '').toLowerCase();
+      }
+      if (kind === 'jam') {
+        const code = (p.get('code') || '').trim();
+        if (!code) return false;
+        if (window.NoctraConnectJam && typeof window.NoctraConnectJam.joinJam === 'function') {
+          window.NoctraConnectJam.openDrawer('jam');
+          window.NoctraConnectJam.joinJam(code);
+          return true;
+        }
+        return false;
+      }
+      if (kind === 'track') {
+        const id = p.get('id') || '';
+        const title = p.get('title') || '';
+        const artist = p.get('artist') || '';
+        const album = p.get('album') || '';
+        const platform = p.get('platform') || 'youtube';
+        const duration = Number(p.get('duration') || 0) || 0;
+        const cover = p.get('cover') || '';
+        if (!id && !title) return false;
+        const tr = {
+          id: id || ('dl_' + Date.now().toString(36)),
+          title: title || id,
+          artist: artist || '',
+          album: album || '',
+          platform,
+          duration,
+          thumbnail: cover || (/^[A-Za-z0-9_-]{11}$/.test(id) ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : ''),
+          url: (/^[A-Za-z0-9_-]{11}$/.test(id) && platform !== 'soundcloud') ? `https://www.youtube.com/watch?v=${id}` : '',
+          searchQuery: `${artist} ${title}`.trim()
+        };
+        playTrack(tr, [tr], 0);
+        showToast(`Открываем в Noctra: ${tr.title}`, 'info');
+        return true;
+      }
+      if (kind === 'album') {
+        const id = p.get('id') || ('dl-alb-' + Date.now().toString(36));
+        const title = p.get('title') || '';
+        const artist = p.get('artist') || '';
+        const cover = p.get('cover') || '';
+        if (!title && !id) return false;
+        openAlbum({ id, title, artist, cover, type: 'Album' });
+        return true;
+      }
+      if (kind === 'artist') {
+        const name = p.get('name') || '';
+        if (!name) return false;
+        openArtistProfile(name);
+        return true;
+      }
+      if (kind === 'profile') {
+        switchView('profile');
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+  window.handleNoctraDeepLink = handleNoctraDeepLink;
+
+  window.addEventListener('muriel:deeplink', (e) => {
+    const raw = String((e && e.detail) || '');
+    if (!raw) return;
+    handleNoctraDeepLink(raw);
+  });
 
   if (el.btnPlayPlaylist) el.btnPlayPlaylist.addEventListener('click', () => playOpenPlaylist(false));
   const btnShufflePlaylist = document.getElementById('btn-shuffle-playlist');

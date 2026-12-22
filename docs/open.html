@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Noctra — Открыть в приложении</title>
+  <meta property="og:site_name" content="Noctra Music">
+  <meta property="og:title" content="Открыть в Noctra">
+  <meta property="og:description" content="Слушайте музыку, делитесь треками и подключайтесь к комнатам Noctra Jam.">
+  <meta name="theme-color" content="#12101c">
+  <style>
+    :root {
+      --bg: #0c0a14;
+      --card: rgba(24, 21, 38, 0.92);
+      --border: rgba(167, 153, 255, 0.22);
+      --accent: #a799ff;
+      --accent-strong: #8b78ff;
+      --pink: #e952c8;
+      --text: #f5f3ff;
+      --muted: rgba(232, 228, 255, 0.64);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background:
+        radial-gradient(circle at 20% 15%, rgba(167, 153, 255, 0.22), transparent 45%),
+        radial-gradient(circle at 80% 85%, rgba(233, 82, 200, 0.16), transparent 48%),
+        var(--bg);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 28px;
+      padding: 28px 24px 24px;
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(22px);
+      text-align: center;
+      animation: pop 0.35s cubic-bezier(0.2, 0.9, 0.25, 1);
+    }
+    @keyframes pop {
+      from { opacity: 0; transform: translateY(14px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(167, 153, 255, 0.12);
+      border: 1px solid rgba(167, 153, 255, 0.24);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+      margin-bottom: 18px;
+    }
+    .brand-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent), var(--pink));
+      box-shadow: 0 0 10px var(--accent);
+    }
+    .cover {
+      width: 116px;
+      height: 116px;
+      border-radius: 24px;
+      margin: 0 auto 16px;
+      object-fit: cover;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+      display: none;
+    }
+    .jam-icon {
+      width: 84px;
+      height: 84px;
+      border-radius: 24px;
+      margin: 0 auto 16px;
+      background: linear-gradient(135deg, rgba(167, 153, 255, 0.22), rgba(233, 82, 200, 0.22));
+      border: 1px solid rgba(167, 153, 255, 0.32);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 36px;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #b855f7, #ec4899);
+      color: #fff;
+      margin-bottom: 10px;
+    }
+    h1 {
+      font-size: 23px;
+      font-weight: 800;
+      line-height: 1.25;
+      margin-bottom: 6px;
+      word-break: break-word;
+    }
+    .sub {
+      font-size: 14px;
+      color: var(--muted);
+      line-height: 1.45;
+      margin-bottom: 18px;
+    }
+    .code-pill {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin: 0 auto 18px;
+      padding: 10px 18px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px dashed rgba(167, 153, 255, 0.4);
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: 0.18em;
+      color: #fff;
+    }
+    .btn-primary {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 15px 20px;
+      border-radius: 999px;
+      border: none;
+      background: linear-gradient(135deg, #b4a7ff, #9583ff);
+      color: #110e1c;
+      font-size: 16px;
+      font-weight: 800;
+      text-decoration: none;
+      cursor: pointer;
+      box-shadow: 0 10px 26px rgba(167, 153, 255, 0.34);
+      transition: transform 0.15s ease, filter 0.15s ease;
+      margin-bottom: 10px;
+    }
+    .btn-primary:active { transform: scale(0.98); }
+    .btn-secondary {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      margin-bottom: 16px;
+    }
+    .divider {
+      height: 1px;
+      background: rgba(255, 255, 255, 0.08);
+      margin: 14px 0;
+    }
+    .dl-label {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+    .dl-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .dl-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      color: var(--text);
+      text-decoration: none;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .status {
+      margin-top: 12px;
+      font-size: 12px;
+      color: rgba(167, 153, 255, 0.8);
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand"><span class="brand-dot"></span> NOCTRA MUSIC</div>
+    <img id="cover" class="cover" alt="">
+    <div id="icon-box" class="jam-icon">✨</div>
+    <div id="badge" class="badge">NOCTRA</div>
+    <h1 id="title">Открываем Noctra…</h1>
+    <p id="sub" class="sub">Перенаправляем в приложение Noctra</p>
+    <div id="code-box" class="code-pill"></div>
+
+    <a id="btn-open" class="btn-primary" href="#">Открыть в Noctra</a>
+    <button id="btn-copy" class="btn-secondary" type="button">Скопировать ссылку</button>
+
+    <div class="divider"></div>
+    <div class="dl-label">Ещё не установлена Noctra?</div>
+    <div class="dl-row">
+      <a class="dl-btn" href="https://github.com/Sqwer2017/noctra-android/releases/download/v1.2.0/Noctra-1.2.0.apk">Android APK</a>
+      <a class="dl-btn" href="https://github.com/Sqwer2017/noctra/releases/download/v1.2.0/noctra-1.2.0-win-x64.exe">Windows ПК</a>
+    </div>
+    <div id="status" class="status"></div>
+  </div>
+
+  <script>
+    (function () {
+      var u = new URL(window.location.href);
+      var p = u.searchParams;
+      var type = (p.get('type') || '').toLowerCase();
+      if (!type) {
+        var segs = u.pathname.split('/').filter(Boolean);
+        var last = (segs[segs.length - 1] || '').replace(/\.html$/i, '').toLowerCase();
+        if (['jam', 'track', 'album', 'artist', 'playlist', 'profile'].indexOf(last) !== -1) type = last;
+      }
+      if (!type && p.get('code')) type = 'jam';
+      if (!type && (p.get('p') || /^#p=/.test(u.hash))) type = 'playlist';
+      if (!type) type = 'track';
+
+      var forward = new URLSearchParams();
+      p.forEach(function (val, key) {
+        if (key !== 'type' && key !== 'noauto') forward.set(key, val);
+      });
+      if (type === 'playlist' && !forward.get('p') && /^#p=/.test(u.hash)) {
+        forward.set('p', u.hash.slice(3));
+      }
+
+      var qs = forward.toString();
+      var noctraSchemeUrl = 'noctra://' + type + (qs ? '?' + qs : '');
+      var isAndroid = /Android/i.test(navigator.userAgent || '');
+      var fallbackUrl = u.origin + u.pathname + u.search + (u.search ? '&' : '?') + 'noauto=1' + u.hash;
+      var androidIntentUrl = 'intent://' + type + (qs ? '?' + qs : '') +
+        '#Intent;scheme=noctra;package=io.github.sqwer2017.noctra;S.browser_fallback_url=' +
+        encodeURIComponent(fallbackUrl) + ';end';
+
+      var badgeEl = document.getElementById('badge');
+      var titleEl = document.getElementById('title');
+      var subEl = document.getElementById('sub');
+      var coverEl = document.getElementById('cover');
+      var iconBox = document.getElementById('icon-box');
+      var codeBox = document.getElementById('code-box');
+      var btnOpen = document.getElementById('btn-open');
+      var btnCopy = document.getElementById('btn-copy');
+      var statusEl = document.getElementById('status');
+
+      var cover = p.get('cover') || '';
+      if (cover && /^https?:\/\//i.test(cover)) {
+        coverEl.src = cover;
+        coverEl.style.display = 'block';
+        iconBox.style.display = 'none';
+      }
+
+      if (type === 'jam') {
+        var code = (p.get('code') || '').toUpperCase();
+        badgeEl.textContent = 'NOCTRA JAM';
+        iconBox.textContent = '✨';
+        titleEl.textContent = 'Совместное прослушивание';
+        subEl.textContent = 'Подключайтесь к комнате с друзьями (до 32 человек)';
+        if (code) {
+          codeBox.textContent = code;
+          codeBox.style.display = 'inline-flex';
+          btnCopy.textContent = 'Скопировать код ' + code;
+        }
+      } else if (type === 'track') {
+        badgeEl.textContent = 'ТРЕК В NOCTRA';
+        iconBox.textContent = '🎵';
+        titleEl.textContent = p.get('title') || 'Трек в Noctra';
+        subEl.textContent = p.get('artist') ? ('Исполнитель: ' + p.get('artist')) : 'Слушать в приложении Noctra';
+      } else if (type === 'album') {
+        badgeEl.textContent = 'АЛЬБОМ';
+        iconBox.textContent = '💿';
+        titleEl.textContent = p.get('title') || 'Альбом в Noctra';
+        subEl.textContent = p.get('artist') || 'Открыть релиз в Noctra';
+      } else if (type === 'artist') {
+        badgeEl.textContent = 'ИСПОЛНИТЕЛЬ';
+        iconBox.textContent = '🎤';
+        titleEl.textContent = p.get('name') || 'Артист в Noctra';
+        subEl.textContent = 'Открыть карточку артиста в Noctra';
+      } else if (type === 'playlist') {
+        badgeEl.textContent = 'ПЛЕЙЛИСТ';
+        iconBox.textContent = '🎶';
+        titleEl.textContent = p.get('name') || 'Общий плейлист';
+        subEl.textContent = 'Импортировать плейлист в Noctra';
+      } else if (type === 'profile') {
+        badgeEl.textContent = 'ПРОФИЛЬ NOCTRA';
+        iconBox.textContent = '👤';
+        titleEl.textContent = p.get('name') || 'Профиль пользователя';
+        subEl.textContent = p.get('handle') ? ('@' + String(p.get('handle')).replace(/^@/, '')) : 'Открыть в Noctra';
+      }
+
+      var targetHref = isAndroid ? androidIntentUrl : noctraSchemeUrl;
+      btnOpen.href = targetHref;
+      btnOpen.addEventListener('click', function () {
+        statusEl.textContent = 'Запускаем Noctra… Если приложение не открылось, скачайте его ниже.';
+      });
+
+      btnCopy.addEventListener('click', function () {
+        var toCopy = (type === 'jam' && p.get('code')) ? p.get('code').toUpperCase() : window.location.href;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(toCopy).then(function () {
+            btnCopy.textContent = 'Скопировано ✓';
+          });
+        }
+      });
+
+      if (p.get('noauto') !== '1') {
+        setTimeout(function () {
+          if (isAndroid) {
+            window.location.replace(androidIntentUrl);
+          } else {
+            window.location.href = noctraSchemeUrl;
+          }
+        }, 180);
+      }
+    })();
+  </script>
+</body>
+</html>

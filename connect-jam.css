@@ -1,16 +1,21 @@
 /* =========================================================================
-   NOCTRA CONNECT (Devices) & NOCTRA JAM (Shared Listening Rooms)
+   NOCTRA CONNECT (Devices) & NOCTRA JAM (Shared Listening Rooms) — v1.2.0 UI
+   Matches Desktop Floating Popover & Mobile Bottom Sheet Reference Mockups
    ========================================================================= */
 
-#btn-devices-connect {
+#btn-devices-connect,
+#btn-mini-devices {
   position: relative;
 }
 #btn-devices-connect.is-connected,
-#btn-devices-connect.is-jam {
-  color: var(--md-sys-color-primary, #a78bfa) !important;
-  background: rgba(139, 92, 246, 0.18) !important;
+#btn-devices-connect.is-jam,
+#btn-mini-devices.is-connected,
+#btn-mini-devices.is-jam {
+  color: #a89bff !important;
+  background: rgba(168, 155, 255, 0.16) !important;
 }
-#btn-devices-connect .ncj-btn-dot {
+#btn-devices-connect .ncj-btn-dot,
+#btn-mini-devices .ncj-btn-dot {
   position: absolute;
   top: 5px;
   right: 5px;
@@ -22,15 +27,18 @@
   display: none;
 }
 #btn-devices-connect.is-connected .ncj-btn-dot,
-#btn-devices-connect.is-jam .ncj-btn-dot {
+#btn-devices-connect.is-jam .ncj-btn-dot,
+#btn-mini-devices.is-connected .ncj-btn-dot,
+#btn-mini-devices.is-jam .ncj-btn-dot {
   display: block;
 }
-#btn-devices-connect.is-jam .ncj-btn-dot {
-  background: #c084fc;
-  box-shadow: 0 0 10px #c084fc;
+#btn-devices-connect.is-jam .ncj-btn-dot,
+#btn-mini-devices.is-jam .ncj-btn-dot {
+  background: #e855c9;
+  box-shadow: 0 0 10px #e855c9;
 }
 
-/* Active remote / Jam status strip sitting neatly above bottom playbar */
+/* Active remote / Jam status pill above playbar */
 .ncj-live-banner {
   position: fixed;
   right: 22px;
@@ -41,11 +49,11 @@
   gap: 10px;
   padding: 7px 14px;
   border-radius: 999px;
-  background: linear-gradient(135deg, rgba(124, 92, 255, 0.92), rgba(79, 70, 229, 0.92));
+  background: linear-gradient(135deg, rgba(139, 118, 255, 0.94), rgba(99, 84, 232, 0.94));
   color: #fff;
   font-size: 12.5px;
-  font-weight: 600;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  font-weight: 650;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(255, 255, 255, 0.18);
@@ -74,213 +82,542 @@
   50% { opacity: 0.45; transform: scale(0.78); }
 }
 
-/* Floating Devices & Jam Drawer */
+/* Backdrop & Floating Popover (Desktop) */
 .ncj-drawer-backdrop {
   position: fixed;
   inset: 0;
   z-index: 9980;
-  background: rgba(5, 4, 12, 0.45);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background: rgba(6, 5, 12, 0.36);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
   display: flex;
   align-items: flex-end;
   justify-content: flex-end;
-  padding: 20px 20px 96px 20px;
+  padding: 20px 22px 96px 20px;
 }
 .ncj-drawer-backdrop.hidden {
   display: none !important;
 }
 
 .ncj-drawer {
-  width: min(430px, calc(100vw - 32px));
-  max-height: min(680px, calc(100vh - 130px));
+  width: min(416px, calc(100vw - 32px));
+  max-height: min(710px, calc(100vh - 124px));
   display: flex;
   flex-direction: column;
   border-radius: 24px;
-  background: rgba(20, 17, 34, 0.95);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.68);
-  backdrop-filter: blur(26px);
-  -webkit-backdrop-filter: blur(26px);
-  color: #f4f1ff;
+  background: linear-gradient(180deg, rgba(22, 19, 34, 0.98) 0%, rgba(16, 14, 25, 0.99) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  color: #f5f3ff;
   overflow: hidden;
-  animation: ncjPop 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: ncjPop 0.18s cubic-bezier(0.2, 0.85, 0.25, 1);
 }
 @keyframes ncjPop {
-  from { opacity: 0; transform: translateY(12px) scale(0.97); }
+  from { opacity: 0; transform: translateY(14px) scale(0.97); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+.ncj-drag-handle {
+  display: none;
+  width: 44px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  margin: 10px auto 2px;
+  flex-shrink: 0;
+}
+
+/* Header */
 .ncj-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 16px 18px 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 18px 18px 12px;
 }
 .ncj-header-title {
   display: flex;
   align-items: center;
-  gap: 9px;
-  font-size: 15.5px;
-  font-weight: 700;
+  gap: 10px;
+  font-size: 17px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+}
+.ncj-header-icon {
+  color: #d8d0ff;
+  display: inline-flex;
+  align-items: center;
 }
 .ncj-new-badge {
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 800;
-  letter-spacing: 0.06em;
-  padding: 2px 7px;
+  letter-spacing: 0.05em;
+  padding: 3px 9px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #8b5cf6, #ec4899);
+  background: linear-gradient(90deg, #b654f8 0%, #ed4ec4 100%);
+  box-shadow: 0 0 16px rgba(232, 79, 198, 0.45);
   color: #fff;
+  line-height: 1.15;
 }
 .ncj-close-btn {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.85);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 14px;
+  transition: background 0.15s ease;
 }
 .ncj-close-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.16);
 }
 
-.ncj-tabs {
+/* Segmented Pill Switcher (🔊 Устройства | ✨ Jam) */
+.ncj-tabs-track {
+  margin: 0 18px 8px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(9, 8, 15, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  padding: 10px 14px 4px;
+  gap: 4px;
+  flex-shrink: 0;
 }
 .ncj-tab {
-  padding: 9px 12px;
-  border-radius: 13px;
+  padding: 9px 14px;
+  border-radius: 999px;
   border: 1px solid transparent;
-  background: rgba(255, 255, 255, 0.04);
-  color: rgba(255, 255, 255, 0.72);
-  font-size: 13px;
-  font-weight: 650;
+  background: transparent;
+  color: rgba(236, 232, 255, 0.72);
+  font-size: 13.5px;
+  font-weight: 700;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: all 0.18s ease;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
 }
-.ncj-tab.active {
-  background: rgba(139, 92, 246, 0.22);
-  border-color: rgba(167, 139, 250, 0.45);
+.ncj-tab:hover:not(.active) {
   color: #fff;
+}
+/* Desktop active pill: sleek elevated dark-violet capsule with lavender border */
+.ncj-tab.active {
+  background: rgba(54, 48, 84, 0.72);
+  border-color: rgba(168, 155, 255, 0.34);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+}
+.ncj-sparkle-ico {
+  color: #f6ad55;
+  display: inline-flex;
+  align-items: center;
 }
 
 .ncj-body {
-  padding: 12px 14px 16px;
+  padding: 8px 18px 18px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 13px;
 }
 
-.ncj-section-title {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.48);
-  padding: 0 4px;
+/* Active Device Hero Card (PC: Emerald-Teal glow + Pencil; Mobile: Equalizer + Volume slider) */
+.ncj-active-hero {
+  border-radius: 18px;
+  padding: 13px 14px;
+  background: linear-gradient(135deg, rgba(22, 62, 64, 0.52) 0%, rgba(22, 34, 48, 0.48) 100%);
+  border: 1px solid rgba(52, 211, 153, 0.36);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ncj-active-hero-main {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
 }
-
-.ncj-card {
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.ncj-card.is-active-box {
-  background: linear-gradient(135deg, rgba(124, 92, 255, 0.18), rgba(52, 211, 153, 0.08));
-  border-color: rgba(167, 139, 250, 0.42);
-}
-
-.ncj-device-row {
+.ncj-active-hero-left {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 9px 11px;
-  border-radius: 13px;
-  border: 1px solid transparent;
-  background: rgba(255, 255, 255, 0.035);
-  color: #f4f1ff;
-  cursor: pointer;
-  width: 100%;
-  text-align: left;
-  transition: background 0.14s, border-color 0.14s;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
 }
-.ncj-device-row:hover {
-  background: rgba(255, 255, 255, 0.09);
-}
-.ncj-device-row.active {
-  background: rgba(52, 211, 153, 0.14);
-  border-color: rgba(52, 211, 153, 0.45);
-}
-.ncj-device-row.is-remote-target {
-  background: rgba(139, 92, 246, 0.22);
-  border-color: rgba(167, 139, 250, 0.6);
-}
-.ncj-device-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 11px;
-  background: rgba(255, 255, 255, 0.08);
+.ncj-teal-icon-box {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgba(45, 212, 191, 0.16);
+  border: 1px solid rgba(45, 212, 191, 0.25);
+  color: #4fd1c5;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  color: #d8ccff;
 }
-.ncj-device-row.active .ncj-device-icon {
-  background: rgba(52, 211, 153, 0.22);
-  color: #6ee7b7;
+.ncj-eq-bars {
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  width: 28px;
+  height: 22px;
+  flex-shrink: 0;
+}
+.ncj-eq-bars span {
+  width: 3.5px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #b8abff, #8b74ff);
+  animation: ncjEqBounce 1.1s ease-in-out infinite;
+}
+.ncj-eq-bars span:nth-child(1) { height: 45%; animation-delay: 0s; }
+.ncj-eq-bars span:nth-child(2) { height: 95%; animation-delay: 0.2s; }
+.ncj-eq-bars span:nth-child(3) { height: 60%; animation-delay: 0.35s; }
+.ncj-eq-bars span:nth-child(4) { height: 85%; animation-delay: 0.15s; }
+.ncj-eq-bars.is-paused span {
+  animation: none;
+  height: 30%;
+  opacity: 0.5;
+}
+@keyframes ncjEqBounce {
+  0%, 100% { transform: scaleY(0.45); transform-origin: bottom; }
+  50% { transform: scaleY(1); transform-origin: bottom; }
+}
+
+.ncj-hero-titles {
+  min-width: 0;
+  flex: 1;
+}
+.ncj-hero-name {
+  font-size: 15px;
+  font-weight: 750;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ncj-hero-sub {
+  font-size: 12px;
+  font-weight: 600;
+  color: #4fd1c5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ncj-green-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 8px #34d399;
+  flex-shrink: 0;
+}
+
+.ncj-icon-circle-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.85);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease;
+}
+.ncj-icon-circle-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* Inline Volume Control (shown cleanly on Mobile hero card & remote mode) */
+.ncj-hero-vol-wrap {
+  display: none;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.ncj-vol-range {
+  width: 92px;
+  height: 4px;
+  -webkit-appearance: none;
+  appearance: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  outline: none;
+  accent-color: #a89bff;
+}
+.ncj-vol-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #d6ceff;
+  box-shadow: 0 0 10px rgba(168, 155, 255, 0.7);
+  cursor: pointer;
+}
+
+/* Section Headers */
+.ncj-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 2px 0;
+}
+.ncj-section-label {
+  font-size: 13px;
+  font-weight: 650;
+  color: rgba(226, 222, 248, 0.68);
+}
+.ncj-refresh-link {
+  background: none;
+  border: none;
+  color: #a89bff;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px;
+  border-radius: 8px;
+}
+.ncj-refresh-link:hover {
+  background: rgba(168, 155, 255, 0.12);
+}
+
+.ncj-helper-caption {
+  font-size: 11.5px;
+  color: rgba(226, 222, 248, 0.45);
+  padding: 0 4px;
+  margin-top: -4px;
+  line-height: 1.35;
+}
+
+/* Device & Output Cards */
+.ncj-list-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ncj-device-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.042);
+  color: #f5f3ff;
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.ncj-device-row:hover {
+  background: rgba(255, 255, 255, 0.085);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.ncj-device-row.active {
+  background: rgba(168, 155, 255, 0.09);
+  border-color: rgba(168, 155, 255, 0.28);
+}
+.ncj-device-row.is-remote-target {
+  background: rgba(168, 155, 255, 0.16);
+  border-color: rgba(168, 155, 255, 0.52);
+}
+.ncj-row-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(235, 230, 255, 0.78);
+  flex-shrink: 0;
 }
 .ncj-device-info {
   flex: 1;
   min-width: 0;
 }
 .ncj-device-name {
-  font-size: 13.5px;
-  font-weight: 650;
+  font-size: 14px;
+  font-weight: 680;
+  color: #ffffff;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .ncj-device-sub {
-  font-size: 11.5px;
-  color: rgba(255, 255, 255, 0.58);
+  font-size: 12px;
+  color: rgba(226, 222, 248, 0.56);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   margin-top: 2px;
 }
+.ncj-row-right-ico {
+  color: rgba(226, 222, 248, 0.72);
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.ncj-check-mark {
+  color: #a89bff;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
 
-.ncj-pill-btn {
-  padding: 9px 14px;
+/* Bottom ✨ Noctra Jam Promo Card */
+.ncj-jam-promo {
+  border-radius: 20px;
+  padding: 15px 16px;
+  background:
+    radial-gradient(circle at 88% 18%, rgba(168, 125, 255, 0.28), transparent 55%),
+    linear-gradient(145deg, rgba(38, 27, 68, 0.92) 0%, rgba(23, 18, 42, 0.95) 100%);
+  border: 1px solid rgba(168, 155, 255, 0.26);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ncj-jam-promo-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ncj-jam-promo-info {
+  min-width: 0;
+  flex: 1;
+}
+.ncj-jam-promo-title {
+  font-size: 15.5px;
+  font-weight: 780;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.ncj-jam-promo-sub {
+  font-size: 12.5px;
+  color: rgba(226, 222, 248, 0.66);
+  margin-top: 3px;
+}
+.ncj-avatar-stack {
+  display: flex;
+  align-items: center;
+  margin-top: 10px;
+}
+.ncj-ava-item {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid #1a1430;
+  margin-left: -8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff;
+  overflow: hidden;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.ncj-ava-item:first-child { margin-left: 0; background: linear-gradient(135deg, #f97316, #db2777); }
+.ncj-ava-item:nth-child(2) { background: linear-gradient(135deg, #8b5cf6, #3b82f6); }
+.ncj-ava-item:nth-child(3) { background: linear-gradient(135deg, #10b981, #0ea5e9); }
+.ncj-ava-item:nth-child(4) { background: linear-gradient(135deg, #ec4899, #a855f7); }
+
+.ncj-jam-promo-actions {
+  display: none;
+  align-items: center;
+  gap: 10px;
+}
+.ncj-jam-cta-desktop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 18px;
   border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, #9d8cff 0%, #836fff 100%);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 750;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(139, 114, 255, 0.38);
+  white-space: nowrap;
+  transition: filter 0.15s ease, transform 0.12s ease;
+}
+.ncj-jam-cta-desktop:hover {
+  filter: brightness(1.08);
+}
+.ncj-jam-cta-mobile {
+  flex: 1;
+  height: 46px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, #b2a5ff 0%, #9b8bff 100%);
+  color: #131020;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(168, 155, 255, 0.34);
+}
+.ncj-qr-circle-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.07);
+  color: #e2dcff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* Shared Cards & Controls (Jam tab + QR scanner sheet) */
+.ncj-card {
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.ncj-card.is-active-box {
+  background: linear-gradient(135deg, rgba(139, 114, 255, 0.16), rgba(52, 211, 153, 0.07));
+  border-color: rgba(168, 155, 255, 0.35);
+}
+.ncj-pill-btn {
+  padding: 9px 15px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: rgba(255, 255, 255, 0.07);
   color: #fff;
-  font-size: 12.5px;
-  font-weight: 650;
+  font-size: 13px;
+  font-weight: 700;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -288,64 +625,49 @@
   gap: 7px;
   transition: background 0.15s, transform 0.12s;
 }
-.ncj-pill-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
-}
+.ncj-pill-btn:hover { background: rgba(255, 255, 255, 0.14); }
 .ncj-pill-btn.primary {
-  background: linear-gradient(135deg, #8b5cf6, #6366f1);
+  background: linear-gradient(135deg, #a89bff, #8a78ff);
+  color: #131020;
   border-color: transparent;
-  box-shadow: 0 8px 22px rgba(124, 92, 255, 0.36);
-}
-.ncj-pill-btn.primary:hover {
-  filter: brightness(1.08);
+  box-shadow: 0 8px 22px rgba(139, 114, 255, 0.32);
 }
 .ncj-pill-btn.danger {
-  background: rgba(239, 68, 68, 0.18);
-  border-color: rgba(248, 113, 113, 0.4);
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(248, 113, 113, 0.38);
   color: #fecaca;
 }
-.ncj-pill-btn.danger:hover {
-  background: rgba(239, 68, 68, 0.3);
-}
-.ncj-pill-btn.sm {
-  padding: 6px 11px;
-  font-size: 11.5px;
-}
+.ncj-pill-btn.sm { padding: 7px 12px; font-size: 12px; }
 
 .ncj-input {
   width: 100%;
-  padding: 9px 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 10px 13px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
   background: rgba(255, 255, 255, 0.06);
   color: #fff;
-  font-size: 13px;
+  font-size: 13.5px;
   outline: none;
 }
 .ncj-input:focus {
-  border-color: rgba(167, 139, 250, 0.7);
+  border-color: rgba(168, 155, 255, 0.7);
   background: rgba(255, 255, 255, 0.09);
 }
-
-.ncj-row-inline {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
+.ncj-row-inline { display: flex; align-items: center; gap: 8px; }
 
 .ncj-qr-box {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 12px;
-  border-radius: 16px;
+  padding: 13px;
+  border-radius: 18px;
   background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(168, 155, 255, 0.22);
 }
 .ncj-qr-svg {
-  width: 96px;
-  height: 96px;
-  border-radius: 12px;
+  width: 104px;
+  height: 104px;
+  border-radius: 14px;
   background: #fff;
   padding: 6px;
   flex-shrink: 0;
@@ -355,14 +677,9 @@
   font-size: 22px;
   font-weight: 800;
   letter-spacing: 0.16em;
-  color: #d8ccff;
+  color: #e2dcff;
 }
-
-.ncj-participants {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
+.ncj-participants { display: flex; flex-wrap: wrap; gap: 6px; }
 .ncj-user-chip {
   display: inline-flex;
   align-items: center;
@@ -375,8 +692,8 @@
   font-weight: 600;
 }
 .ncj-user-chip.is-host {
-  background: rgba(139, 92, 246, 0.22);
-  border-color: rgba(167, 139, 250, 0.45);
+  background: rgba(168, 155, 255, 0.2);
+  border-color: rgba(168, 155, 255, 0.45);
 }
 .ncj-user-dot {
   width: 20px;
@@ -390,7 +707,6 @@
   font-weight: 800;
   color: #fff;
 }
-
 .ncj-jam-queue {
   display: flex;
   flex-direction: column;
@@ -403,7 +719,7 @@
   align-items: center;
   gap: 9px;
   padding: 7px 9px;
-  border-radius: 11px;
+  border-radius: 12px;
   background: rgba(255, 255, 255, 0.04);
 }
 .ncj-jam-qitem img {
@@ -413,10 +729,7 @@
   object-fit: cover;
   flex-shrink: 0;
 }
-.ncj-jam-qitem-info {
-  flex: 1;
-  min-width: 0;
-}
+.ncj-jam-qitem-info { flex: 1; min-width: 0; }
 .ncj-jam-qitem-title {
   font-size: 12.5px;
   font-weight: 650;
@@ -431,7 +744,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
 .ncj-toggle-row {
   display: flex;
   align-items: center;
@@ -440,14 +752,10 @@
   font-size: 12.5px;
   color: rgba(255, 255, 255, 0.85);
 }
-.ncj-mode-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
+.ncj-mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ncj-mode-btn {
   padding: 10px;
-  border-radius: 13px;
+  border-radius: 14px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(255, 255, 255, 0.04);
   color: #e9e4ff;
@@ -455,37 +763,108 @@
   cursor: pointer;
 }
 .ncj-mode-btn.active {
-  background: rgba(139, 92, 246, 0.22);
-  border-color: rgba(167, 139, 250, 0.6);
+  background: rgba(168, 155, 255, 0.2);
+  border-color: rgba(168, 155, 255, 0.58);
 }
-.ncj-mode-btn strong {
-  display: block;
-  font-size: 12.5px;
-  margin-bottom: 2px;
+.ncj-mode-btn strong { display: block; font-size: 12.5px; margin-bottom: 2px; }
+.ncj-mode-btn span { display: block; font-size: 11px; color: rgba(255, 255, 255, 0.62); line-height: 1.3; }
+
+/* In-app Camera QR Scanner Box */
+.ncj-cam-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 0.78;
+  max-height: 220px;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #090810;
+  border: 1px solid rgba(168, 155, 255, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
-.ncj-mode-btn span {
-  display: block;
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.62);
-  line-height: 1.3;
+.ncj-cam-wrap video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ncj-cam-frame {
+  position: absolute;
+  width: 138px;
+  height: 138px;
+  border-radius: 18px;
+  border: 2px solid #a89bff;
+  box-shadow: 0 0 0 999px rgba(8, 6, 15, 0.42);
+  pointer-events: none;
 }
 
+/* ── Mobile Bottom Sheet Variant (Reference Image 1) ───────────────────── */
+html.is-mobile .ncj-drawer-backdrop,
 @media (max-width: 720px) {
   .ncj-drawer-backdrop {
     align-items: flex-end;
     justify-content: center;
     padding: 0;
+    background: rgba(4, 3, 10, 0.62);
   }
-  .ncj-drawer {
-    width: 100vw;
-    max-height: 86vh;
-    border-radius: 24px 24px 0 0;
-    padding-bottom: env(safe-area-inset-bottom, 12px);
-  }
-  .ncj-live-banner {
-    right: 12px;
-    left: 12px;
-    bottom: calc(134px + env(safe-area-inset-bottom, 0px));
-    justify-content: center;
-  }
+}
+
+html.is-mobile .ncj-drawer {
+  width: 100vw;
+  max-height: 88vh;
+  border-radius: 28px 28px 0 0;
+  border-bottom: none;
+  padding-bottom: env(safe-area-inset-bottom, 14px);
+}
+html.is-mobile .ncj-drag-handle {
+  display: block;
+}
+html.is-mobile .ncj-header {
+  padding: 10px 20px 12px;
+}
+html.is-mobile .ncj-header-icon {
+  display: none;
+}
+html.is-mobile .ncj-header-title {
+  font-size: 20px;
+}
+html.is-mobile .ncj-close-btn {
+  width: 36px;
+  height: 36px;
+}
+/* Mobile active pill: bright soft lavender #a89bff with dark ink text! */
+html.is-mobile .ncj-tab.active {
+  background: linear-gradient(135deg, #b3a6ff 0%, #9b8cff 100%);
+  border-color: transparent;
+  color: #131020;
+  box-shadow: 0 4px 18px rgba(168, 155, 255, 0.42);
+}
+html.is-mobile .ncj-active-hero {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.11);
+  border-radius: 20px;
+  padding: 14px 16px;
+}
+html.is-mobile .ncj-teal-icon-box,
+html.is-mobile .ncj-edit-dev-btn,
+html.is-mobile .ncj-green-dot {
+  display: none;
+}
+html.is-mobile .ncj-eq-bars {
+  display: flex;
+}
+html.is-mobile .ncj-hero-vol-wrap {
+  display: flex;
+}
+html.is-mobile .ncj-jam-cta-desktop {
+  display: none;
+}
+html.is-mobile .ncj-jam-promo-actions {
+  display: flex;
+}
+html.is-mobile .ncj-live-banner {
+  right: 12px;
+  left: 12px;
+  bottom: calc(134px + env(safe-area-inset-bottom, 0px));
+  justify-content: center;
 }

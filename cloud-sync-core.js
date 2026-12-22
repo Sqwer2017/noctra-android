@@ -242,6 +242,13 @@
     return title || artist ? `${title}|${artist}` : '';
   }
 
+  function trackTitleArtistKey(item) {
+    if (!item || typeof item !== 'object') return '';
+    const title = String(item.title || item.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const artist = String(item.artist || item.author || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    return (title && artist) ? `ta:${title}|${artist}` : '';
+  }
+
   function normalizeArtistEntry(item) {
     if (!item) return null;
     if (typeof item === 'string') {
@@ -289,6 +296,10 @@
     for (let i = 0; i < nextArr.length; i++) {
       const id = itemIdOf(key, nextArr[i]);
       if (id) nextSet.add(id);
+      if (key === 'devsize_favorites') {
+        const alias = trackTitleArtistKey(nextArr[i]);
+        if (alias) nextSet.add(alias);
+      }
     }
     for (let i = 0; i < prevArr.length; i++) {
       const id = itemIdOf(key, prevArr[i]);
@@ -296,6 +307,14 @@
         meta.tombstones[bucket][id] = now;
       } else if (id && meta.tombstones[bucket][id]) {
         delete meta.tombstones[bucket][id];
+      }
+      if (key === 'devsize_favorites') {
+        const alias = trackTitleArtistKey(prevArr[i]);
+        if (alias && !nextSet.has(alias)) {
+          meta.tombstones[bucket][alias] = now;
+        } else if (alias && meta.tombstones[bucket][alias]) {
+          delete meta.tombstones[bucket][alias];
+        }
       }
     }
     if (key === 'devsize_playlists') {
@@ -650,6 +669,67 @@
     for (let i = 0; i < localArr.length; i++) pushOrUpdate(localArr[i], false);
     for (let i = 0; i < cloudArr.length; i++) pushOrUpdate(cloudArr[i], true);
     return out;
+  }
+
+  function mergeFavoritesArrays(localArr, cloudArr, tombstonesMap, lastSyncAt) {
+    const tomb = tombstonesMap || {};
+    const entries = [];
+    const seenPrimary = new Map();
+    const seenAlias = new Map();
+    let rankCounter = 0;
+
+    const ingest = (item, fromCloud) => {
+      if (!item || typeof item !== 'object') return;
+      const id = trackKeyOf(item);
+      if (!id) return;
+      const alias = trackTitleArtistKey(item);
+      const rawId = item.id != null ? String(item.id).trim() : '';
+      const deletedAt = Math.max(
+        Number(tomb[id]) || 0,
+        rawId ? (Number(tomb[rawId]) || 0) : 0,
+        alias ? (Number(tomb[alias]) || 0) : 0
+      );
+      const itemTs = Number(item.addedAt || item.updatedAt || item.playedAt || item.ts) || 0;
+      if (deletedAt > 0) {
+        if (itemTs > 0) {
+          if (deletedAt >= itemTs) return;
+        } else if (deletedAt > (lastSyncAt || 0) || fromCloud) {
+          return;
+        }
+      }
+
+      let idx = seenPrimary.has(id) ? seenPrimary.get(id) : (alias && seenAlias.has(alias) ? seenAlias.get(alias) : -1);
+      if (idx === -1 || idx === undefined) {
+        const newIdx = entries.length;
+        seenPrimary.set(id, newIdx);
+        if (alias) seenAlias.set(alias, newIdx);
+        entries.push({ item, ts: itemTs, rank: rankCounter++ });
+      } else {
+        const curEntry = entries[idx];
+        const cur = curEntry.item;
+        const maxAdded = Math.max(Number(cur.addedAt) || 0, Number(item.addedAt) || 0);
+        const preferIncoming = itemTs > curEntry.ts;
+        const merged = Object.assign({}, preferIncoming ? cur : item, preferIncoming ? item : cur);
+        if (maxAdded > 0) merged.addedAt = maxAdded;
+        curEntry.item = merged;
+        curEntry.ts = Math.max(curEntry.ts, itemTs, maxAdded);
+        seenPrimary.set(id, idx);
+        if (alias) seenAlias.set(alias, idx);
+      }
+    };
+
+    for (let i = 0; i < localArr.length; i++) ingest(localArr[i], false);
+    for (let i = 0; i < cloudArr.length; i++) ingest(cloudArr[i], true);
+
+    // Always keep newest favorites at the top (#1 = largest addedAt), preserving relative order on ties
+    entries.sort((a, b) => {
+      const ta = Number(a.item && a.item.addedAt) || a.ts || 0;
+      const tb = Number(b.item && b.item.addedAt) || b.ts || 0;
+      if (tb !== ta) return tb - ta;
+      return a.rank - b.rank;
+    });
+
+    return entries.map((e) => e.item);
   }
 
   function mergeHistoryArrays(localArr, cloudArr) {
@@ -1026,12 +1106,12 @@
 
     const normalizeVal = (v) => (typeof v === 'string' ? v : JSON.stringify(v));
 
-    // 1. Favorites
+    // 1. Favorites (sorted newest-first by addedAt so tracks added on Phone or PC always appear at #1!)
     if (cloudStore.devsize_favorites !== undefined) {
       const lFav = safeParse(currentLocal.devsize_favorites, []);
       const cFav = safeParse(cloudStore.devsize_favorites, []);
       if (Array.isArray(cFav)) {
-        const mergedFav = mergeListWithTombstones(lFav, cFav, trackKeyOf, mergedTombstones.favorites, meta.lastSyncAt);
+        const mergedFav = mergeFavoritesArrays(Array.isArray(lFav) ? lFav : [], cFav, mergedTombstones.favorites, meta.lastSyncAt);
         const mergedStr = JSON.stringify(mergedFav);
         if (mergedStr !== currentLocal.devsize_favorites) updatesToWrite.devsize_favorites = mergedStr;
         if (mergedStr !== normalizeVal(cloudStore.devsize_favorites)) cloudNeedsPush = true;

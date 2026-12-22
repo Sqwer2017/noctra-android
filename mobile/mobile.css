@@ -265,6 +265,7 @@ html.is-mobile .playbar-left .track-meta { max-width: none !important; flex: 1 1
 html.is-mobile .playbar-left > .btn-icon-pill,
 html.is-mobile .playbar-right,
 html.is-mobile #btn-shuffle, html.is-mobile #btn-repeat, html.is-mobile #btn-prev,
+html.is-mobile body:not(.np-open) #btn-next,
 html.is-mobile .playbar-center .scrubber-bar-wrapper { display: none !important; }
 html.is-mobile .playbar-center { flex: 0 0 auto !important; width: auto !important; max-width: none !important; }
 html.is-mobile .playback-controls { gap: 2px !important; }
@@ -325,7 +326,7 @@ html.is-mobile body.np-open .playbar::after,
 html.is-mobile body.np-open .playbar-left { display: none !important; }
 html.is-mobile body.np-open .playbar-center { width: 100% !important; display: flex !important; flex-direction: column-reverse !important; gap: 10px !important; }
 html.is-mobile body.np-open .playbar-center .scrubber-bar-wrapper { display: flex !important; width: 100% !important; }
-html.is-mobile body.np-open #btn-shuffle, html.is-mobile body.np-open #btn-repeat, html.is-mobile body.np-open #btn-prev { display: inline-flex !important; }
+html.is-mobile body.np-open #btn-shuffle, html.is-mobile body.np-open #btn-repeat, html.is-mobile body.np-open #btn-prev, html.is-mobile body.np-open #btn-next { display: inline-flex !important; }
 html.is-mobile body.np-open .playback-controls { justify-content: space-between !important; width: 100% !important; }
 html.is-mobile body.np-open .btn-play-pause { width: 64px !important; height: 64px !important; }
 html.is-mobile body.np-open .playbar-right { display: flex !important; justify-content: space-around !important; width: 100% !important; }
@@ -1236,22 +1237,201 @@ html.is-mobile.mobile-side-nav #mobile-rail-backdrop { z-index: 3190 !important;
 html.is-mobile.mobile-side-nav .sidebar { z-index: 3200 !important; }
 html.is-mobile.mobile-side-nav #mobile-rail-pull { z-index: 3250 !important; }
 
-/* Mini player quick actions: add to playlist (+) and favorite. */
-html.is-mobile .playbar-left > #btn-noctra-add-playlist,
-html.is-mobile .playbar-left > #btn-toggle-fav {
+/* Mini player quick actions: [Devices] [+] [Play] (Next & Favorite Heart removed from mini-player; swipe left/right skips tracks!) */
+.noctra-mini-devices-btn,
+.noctra-add-btn { display: none; }
+html.is-mobile .playbar-left > #btn-toggle-fav { display: none !important; }
+html.is-mobile .playbar-left > #btn-mini-devices,
+html.is-mobile .playbar-left > #btn-noctra-add-playlist {
   display: inline-flex !important;
-  width: 34px !important;
-  height: 34px !important;
-  min-width: 34px !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 36px !important;
+  height: 36px !important;
+  min-width: 36px !important;
   padding: 0 !important;
   border-radius: 50% !important;
   color: var(--md-sys-color-on-surface-variant) !important;
+  background: transparent !important;
+  flex-shrink: 0 !important;
 }
-html.is-mobile .playbar-left > #btn-noctra-add-playlist svg,
-html.is-mobile .playbar-left > #btn-toggle-fav svg { width: 17px !important; height: 17px !important; }
-html.is-mobile .playbar-left > #btn-noctra-add-playlist { display: inline-flex !important; }
-.noctra-add-btn { display: none; }
-html.is-mobile .noctra-add-btn { display: inline-flex !important; }
+html.is-mobile .playbar-left > #btn-noctra-add-playlist.is-saved {
+  color: var(--md-sys-color-primary, #a89bff) !important;
+}
+html.is-mobile .playbar-left > #btn-noctra-add-playlist.is-saved .noctra-plus-ico { display: none !important; }
+html.is-mobile .playbar-left > #btn-noctra-add-playlist.is-saved .noctra-saved-ico { display: block !important; }
+html.is-mobile .playbar-left > #btn-mini-devices svg,
+html.is-mobile .playbar-left > #btn-noctra-add-playlist svg { width: 19px !important; height: 19px !important; }
+
+/* Spotify-style '+' Multi-Select Checklist Bottom Sheet (Favorites + Playlists) */
+.noctra-plus-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9970;
+  background: rgba(4, 3, 10, 0.62);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.noctra-plus-backdrop.hidden { display: none !important; }
+.noctra-plus-sheet {
+  width: 100vw;
+  max-height: 82vh;
+  border-radius: 28px 28px 0 0;
+  background: linear-gradient(180deg, #171425 0%, #110f1c 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.72);
+  color: #f5f3ff;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 18px calc(env(safe-area-inset-bottom, 14px) + 14px);
+  animation: ncjPop 0.2s cubic-bezier(0.2, 0.85, 0.25, 1);
+}
+.noctra-plus-handle {
+  width: 42px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  margin: 0 auto 12px;
+}
+.noctra-plus-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.noctra-plus-track {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  flex: 1;
+}
+.noctra-plus-track img {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+.noctra-plus-track-meta { min-width: 0; flex: 1; }
+.noctra-plus-track-title {
+  font-size: 14.5px;
+  font-weight: 750;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.noctra-plus-track-sub {
+  font-size: 12px;
+  color: rgba(226, 222, 248, 0.6);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+.noctra-plus-new-btn {
+  padding: 8px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(168, 155, 255, 0.35);
+  background: rgba(168, 155, 255, 0.14);
+  color: #dcd4ff;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.noctra-plus-list {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 0 8px;
+}
+.noctra-plus-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.035);
+  color: #fff;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+.noctra-plus-row.is-checked {
+  background: rgba(168, 155, 255, 0.11);
+  border-color: rgba(168, 155, 255, 0.32);
+}
+.noctra-plus-art {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+}
+.noctra-plus-art.is-fav {
+  background: linear-gradient(135deg, #8b5cf6 0%, #ec4899 100%);
+  color: #fff;
+}
+.noctra-plus-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.noctra-plus-info { flex: 1; min-width: 0; }
+.noctra-plus-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.noctra-plus-count {
+  font-size: 12px;
+  color: rgba(226, 222, 248, 0.56);
+  margin-top: 2px;
+}
+.noctra-plus-check {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.32);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: transparent;
+  transition: all 0.15s ease;
+}
+.noctra-plus-row.is-checked .noctra-plus-check {
+  background: #a89bff;
+  border-color: #a89bff;
+  color: #131020;
+}
+.noctra-plus-done {
+  margin-top: 6px;
+  width: 100%;
+  height: 46px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, #b2a5ff 0%, #9989ff 100%);
+  color: #131020;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+}
 .noctra-beta-badge {
   display: inline-flex;
   align-items: center;

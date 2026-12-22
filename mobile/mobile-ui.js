@@ -121,12 +121,82 @@
   const openSheet = () => { if (panel.classList.contains('hidden')) lyricsBtn.click(); };
   const closeSheet = () => { if (!panel.classList.contains('hidden')) document.getElementById('btn-close-right-panel').click(); };
 
-  // tapping the mini player (but not its buttons) opens the sheet
+  // tapping the mini player (but not its buttons or right after a horizontal track-skip swipe) opens the sheet
+  let miniSwipedAt = 0;
   playbar.addEventListener('click', (e) => {
     if (document.body.classList.contains('np-open')) return;
+    if (Date.now() - miniSwipedAt < 380) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (e.target.closest('button, input, .scrubber-track-container')) return;
     openSheet();
   });
+
+  // Horizontal swipe on the mini-player: swipe left -> Next track, swipe right -> Previous track!
+  (() => {
+    let sx = null, sy = null, swiping = false;
+    const pbLeft = playbar.querySelector('.playbar-left');
+    const resetMiniSwipe = (animate = false) => {
+      sx = sy = null;
+      swiping = false;
+      if (pbLeft) {
+        pbLeft.style.transition = animate ? 'transform 0.2s cubic-bezier(0.2, 0.85, 0.25, 1), opacity 0.2s ease' : '';
+        pbLeft.style.transform = '';
+        pbLeft.style.opacity = '';
+      }
+    };
+    playbar.addEventListener('touchstart', (e) => {
+      if (document.body.classList.contains('np-open') || e.touches.length !== 1) return;
+      if (e.target.closest('button, input')) return;
+      sx = e.touches[0].clientX;
+      sy = e.touches[0].clientY;
+      swiping = false;
+      if (pbLeft) pbLeft.style.transition = 'none';
+    }, { passive: true });
+
+    playbar.addEventListener('touchmove', (e) => {
+      if (sx === null || document.body.classList.contains('np-open')) return;
+      const dx = e.touches[0].clientX - sx;
+      const dy = e.touches[0].clientY - sy;
+      if (!swiping) {
+        if (Math.abs(dy) > 18 && Math.abs(dy) > Math.abs(dx)) {
+          resetMiniSwipe(false);
+          return;
+        }
+        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+          swiping = true;
+        }
+      }
+      if (swiping && pbLeft) {
+        const clamped = Math.max(-56, Math.min(56, dx * 0.48));
+        pbLeft.style.transform = `translateX(${clamped}px)`;
+        pbLeft.style.opacity = String(Math.max(0.55, 1 - Math.abs(dx) / 260));
+      }
+    }, { passive: true });
+
+    playbar.addEventListener('touchend', (e) => {
+      if (sx === null || document.body.classList.contains('np-open')) { resetMiniSwipe(false); return; }
+      const endTouch = (e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0] : null;
+      const dx = endTouch ? (endTouch.clientX - sx) : 0;
+      const dy = endTouch ? (endTouch.clientY - sy) : 0;
+      const didSwipe = swiping && Math.abs(dx) >= 42 && Math.abs(dx) > Math.abs(dy) * 1.2;
+      resetMiniSwipe(true);
+      if (didSwipe) {
+        miniSwipedAt = Date.now();
+        const core = window.MurielCore;
+        if (window.NoctraConnectJam && window.NoctraConnectJam.isControllingRemote && window.NoctraConnectJam.isControllingRemote()) {
+          window.NoctraConnectJam.sendRemoteCommand(dx < 0 ? 'next' : 'prev');
+        } else if (core) {
+          if (dx < 0 && typeof core.next === 'function') core.next();
+          else if (dx > 0 && typeof core.prev === 'function') core.prev();
+        }
+      }
+    }, { passive: true });
+
+    playbar.addEventListener('touchcancel', () => resetMiniSwipe(true), { passive: true });
+  })();
 
   /*
    * Swipe the sheet away.
@@ -1255,13 +1325,153 @@
   if (!document.documentElement.classList.contains('is-mobile')) return;
   const btn = document.getElementById('btn-noctra-add-playlist');
   if (!btn) return;
+
+  const lang = () => {
+    const l = (localStorage.getItem('muriel_ui_lang') || localStorage.getItem('riff_ui_lang') || navigator.language || 'ru').toLowerCase();
+    if (l.startsWith('uk')) return 'uk';
+    if (l.startsWith('en')) return 'en';
+    return 'ru';
+  };
+  const tr = (en, ru, uk) => { const l = lang(); return l === 'ru' ? ru : (l === 'uk' ? (uk || ru) : en); };
+  const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  const isTrackInAnyPlaylist = (core, track) => {
+    if (!core || !track || !Array.isArray(core.state.playlists)) return false;
+    return core.state.playlists.some((pl) => Array.isArray(pl.tracks) && pl.tracks.some((t) => core.isSameTrack(t, track)));
+  };
+
+  const syncPlusButtonBadge = () => {
+    const core = window.MurielCore;
+    const track = core && core.state && core.state.currentTrack;
+    const saved = Boolean(track && ((core.isFavorite && core.isFavorite(track)) || isTrackInAnyPlaylist(core, track)));
+    btn.classList.toggle('is-saved', saved);
+  };
+
+  window.addEventListener('muriel:track', syncPlusButtonBadge);
+  window.addEventListener('muriel:library', syncPlusButtonBadge);
+  window.addEventListener('muriel:account-imported', syncPlusButtonBadge);
+  setTimeout(syncPlusButtonBadge, 800);
+
+  let backdrop = null;
+  function ensureSheet() {
+    if (backdrop) return backdrop;
+    backdrop = document.createElement('div');
+    backdrop.id = 'noctra-plus-sheet-backdrop';
+    backdrop.className = 'noctra-plus-backdrop hidden';
+    backdrop.innerHTML = `<div class="noctra-plus-sheet" id="noctra-plus-sheet"></div>`;
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) backdrop.classList.add('hidden');
+    });
+    document.body.appendChild(backdrop);
+    return backdrop;
+  }
+
+  function renderChecklistSheet(track) {
+    const core = window.MurielCore;
+    if (!core || !track) return;
+    const wrap = ensureSheet();
+    const sheet = wrap.querySelector('#noctra-plus-sheet');
+    const favChecked = Boolean(core.isFavorite && core.isFavorite(track));
+    const favCount = Array.isArray(core.state.favorites) ? core.state.favorites.length : 0;
+    const playlists = Array.isArray(core.state.playlists) ? core.state.playlists : [];
+    const thumbUrl = (core.thumb && core.thumb(track)) || track.thumbnail || '';
+
+    const checkSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
+
+    sheet.innerHTML = `
+      <div class="noctra-plus-handle"></div>
+      <div class="noctra-plus-head">
+        <div class="noctra-plus-track">
+          ${thumbUrl ? `<img src="${esc(thumbUrl)}" alt="">` : `<div class="noctra-plus-art">🎵</div>`}
+          <div class="noctra-plus-track-meta">
+            <div class="noctra-plus-track-title">${esc(track.title || '')}</div>
+            <div class="noctra-plus-track-sub">${esc(track.artist || '')}</div>
+          </div>
+        </div>
+        <button type="button" class="noctra-plus-new-btn" id="noctra-plus-create">+ ${esc(tr('New playlist', 'Новый плейлист', 'Новий плейлист'))}</button>
+      </div>
+      <div class="noctra-plus-list">
+        <button type="button" class="noctra-plus-row ${favChecked ? 'is-checked' : ''}" id="noctra-plus-fav-row">
+          <div class="noctra-plus-art is-fav">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+          </div>
+          <div class="noctra-plus-info">
+            <div class="noctra-plus-name">${esc(tr('Liked Songs', 'Избранные треки', 'Обрані треки'))}</div>
+            <div class="noctra-plus-count">${favCount} ${esc(tr('songs', 'треков', 'треків'))}</div>
+          </div>
+          <div class="noctra-plus-check">${checkSvg}</div>
+        </button>
+        ${playlists.map((pl) => {
+          const inPl = Array.isArray(pl.tracks) && pl.tracks.some((t) => core.isSameTrack(t, track));
+          const cnt = Array.isArray(pl.tracks) ? pl.tracks.length : 0;
+          const cov = pl.cover || (pl.tracks && pl.tracks[0] && ((core.thumb && core.thumb(pl.tracks[0])) || pl.tracks[0].thumbnail)) || '';
+          return `
+            <button type="button" class="noctra-plus-row ${inPl ? 'is-checked' : ''}" data-pl-id="${esc(pl.id)}">
+              <div class="noctra-plus-art">
+                ${cov ? `<img src="${esc(cov)}" alt="">` : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`}
+              </div>
+              <div class="noctra-plus-info">
+                <div class="noctra-plus-name">${esc(pl.name || 'Playlist')}</div>
+                <div class="noctra-plus-count">${cnt} ${esc(tr('songs', 'треков', 'треків'))}</div>
+              </div>
+              <div class="noctra-plus-check">${checkSvg}</div>
+            </button>
+          `;
+        }).join('')}
+      </div>
+      <button type="button" class="noctra-plus-done" id="noctra-plus-done">${esc(tr('Done', 'Готово', 'Готово'))}</button>
+    `;
+
+    sheet.querySelector('#noctra-plus-fav-row')?.addEventListener('click', () => {
+      core.toggleFavorite(track);
+      syncPlusButtonBadge();
+      renderChecklistSheet(track);
+    });
+
+    sheet.querySelectorAll('[data-pl-id]').forEach((row) => {
+      row.addEventListener('click', () => {
+        const pid = row.dataset.plId;
+        const pl = core.state.playlists.find((p) => String(p.id) === String(pid));
+        if (!pl) return;
+        const exists = Array.isArray(pl.tracks) && pl.tracks.some((t) => core.isSameTrack(t, track));
+        if (exists) core.removeFromPlaylist(pl.id, track);
+        else core.addToPlaylist(pl.id, track);
+        syncPlusButtonBadge();
+        renderChecklistSheet(track);
+      });
+    });
+
+    sheet.querySelector('#noctra-plus-create')?.addEventListener('click', () => {
+      const name = window.prompt(tr('New playlist name:', 'Название нового плейлиста:', 'Назва нового плейлиста:'));
+      if (name && name.trim()) {
+        core.createPlaylist(name.trim(), [track]);
+        syncPlusButtonBadge();
+        renderChecklistSheet(track);
+      }
+    });
+
+    sheet.querySelector('#noctra-plus-done')?.addEventListener('click', () => {
+      wrap.classList.add('hidden');
+    });
+
+    wrap.classList.remove('hidden');
+  }
+
   btn.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
     const core = window.MurielCore;
     const track = core && core.state && core.state.currentTrack;
-    if (!track) { try { core.toast('Play a song first', 'info'); } catch (_) {} return; }
-    if (core && typeof core.openAddToPlaylist === 'function') core.openAddToPlaylist(track);
+    if (!track) {
+      try { core.toast(tr('Play a song first', 'Сначала включите трек', 'Спочатку увімкніть трек'), 'info'); } catch (_) {}
+      return;
+    }
+    // When tapping '+' on an unsaved track, auto-check Favorites first so Row 1 opens checked (user can uncheck or add playlists!)
+    if (!core.isFavorite(track) && !isTrackInAnyPlaylist(core, track)) {
+      core.toggleFavorite(track);
+      syncPlusButtonBadge();
+    }
+    renderChecklistSheet(track);
   });
 })();
 
@@ -4676,8 +4886,9 @@ function addStatGraphsSetting() {
   });
 }
 
-// 5. First-launch Welcome Setup Wizard
+// 5. First-launch Welcome Setup Wizard (now handled by unified onboarding.js with NoctraCloud priority & What's New 1.2.0!)
 function initWelcomeSetup() {
+  if (window.NoctraOnboarding) return;
   if (localStorage.getItem('noctra_setup_done') === '1' || localStorage.getItem('noctra_onboarding_v1_done') === '1') return;
   if (document.getElementById('noctra-welcome-setup')) return;
 

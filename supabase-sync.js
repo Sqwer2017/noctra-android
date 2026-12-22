@@ -1,10 +1,10 @@
 /* =========================================================================
-   NOCTRA SUPABASE CLOUD SYNC — Instant Auth + Realtime Two-Way Sync
-   - Email/Password Sign In & Sign Up via Supabase GoTrue REST API
+   NOCTRACLOUD — Instant Auth + Realtime Two-Way Cloud Sync (PC & Android)
+   - Email/Password Sign In & Sign Up
    - Split state/media tables (`noctra_user_state` + `noctra_user_media`)
-   - Lossless 2-way merge via `window.NoctraCloudSync`
-   - Instant debounced push (~1.8s) + Supabase Realtime WebSocket live pull
-   - Zero external build dependencies (works natively in Electron & Android WebView)
+   - Lossless 2-way merge via `window.NoctraCloudSync` (newest favorites at #1!)
+   - Instant debounced push (~1.8s) + Realtime WebSocket live pull
+   - Live Green Active-Sync Indicator in Sidebar
    ========================================================================= */
 (function () {
   'use strict';
@@ -35,7 +35,7 @@
   let refreshInFlight = null;
 
   function getLang() {
-    const l = (localStorage.getItem('muriel_ui_lang') || localStorage.getItem('riff_ui_lang') || 'en').toLowerCase();
+    const l = (localStorage.getItem('muriel_ui_lang') || localStorage.getItem('riff_ui_lang') || navigator.language || 'ru').toLowerCase();
     if (l.startsWith('ru')) return 'ru';
     if (l.startsWith('uk')) return 'uk';
     return 'en';
@@ -55,7 +55,7 @@
         return;
       }
       if (window.MurielCore && typeof window.MurielCore.toast === 'function') {
-        window.MurielCore.toast(msg);
+        window.MurielCore.toast(msg, kind);
       }
     } catch (_) {}
   }
@@ -87,7 +87,8 @@
       || ((window.__NOCTRA_SUPABASE_DEFAULTS__ && typeof window.__NOCTRA_SUPABASE_DEFAULTS__ === 'object')
         ? window.__NOCTRA_SUPABASE_DEFAULTS__
         : {});
-    const isBundled = Boolean(bundledConfig && bundledConfig.url && bundledConfig.anonKey);
+    const isBundled = Boolean((bundledConfig && bundledConfig.url && bundledConfig.anonKey)
+      || (window.__NOCTRA_SUPABASE_DEFAULTS__ && window.__NOCTRA_SUPABASE_DEFAULTS__.url && window.__NOCTRA_SUPABASE_DEFAULTS__.anonKey));
     return {
       url: normalizeUrl(isBundled ? defaults.url : (saved.url || defaults.url || '')),
       anonKey: String(isBundled ? defaults.anonKey : (saved.anonKey || defaults.anonKey || '')).trim(),
@@ -118,7 +119,9 @@
     const session = {
       access_token: data.access_token,
       refresh_token: data.refresh_token || '',
-      expires_at: data.expires_at ? (Number(data.expires_at) > 1e12 ? Number(data.expires_at) : Number(data.expires_at) * 1000) : (Date.now() + expiresIn * 1000),
+      expires_at: data.expires_at
+        ? (Number(data.expires_at) > 1e12 ? Number(data.expires_at) : Number(data.expires_at) * 1000)
+        : (Date.now() + expiresIn * 1000),
       user: {
         id: data.user.id,
         email: data.user.email || ''
@@ -150,11 +153,11 @@
     }
   }
 
-  /* ── Supabase Auth & REST Helpers ──────────────────────────────────── */
+  /* ── NoctraCloud Auth & REST Helpers ───────────────────────────────── */
   async function sbAuthRequest(path, body, accessToken) {
     const cfg = getConfig();
     if (!cfg.url || !cfg.anonKey) {
-      throw new Error(txt('Enter Supabase Project URL and Anon Key first', 'Сначала укажите Project URL и Anon Key вашего проекта Supabase'));
+      throw new Error(txt('NoctraCloud server is not configured', 'Сервер NoctraCloud не настроен'));
     }
     const headers = {
       apikey: cfg.anonKey,
@@ -178,18 +181,13 @@
   }
 
   async function ensureFreshSession() {
-    let sess = getSession();
+    const sess = getSession();
     if (!sess) return null;
-    if (sess.expires_at && sess.expires_at > Date.now() + 90000) {
+    if (sess.expires_at && Date.now() < sess.expires_at - 90000) {
       return sess;
     }
-    if (!sess.refresh_token) {
-      clearSession();
-      throw new Error(txt('Session expired. Please sign in again.', 'Сессия истекла. Войдите снова.'));
-    }
-    if (refreshInFlight) {
-      return refreshInFlight;
-    }
+    if (!sess.refresh_token) return sess;
+    if (refreshInFlight) return refreshInFlight;
     const usedRefreshToken = sess.refresh_token;
     refreshInFlight = (async () => {
       try {
@@ -220,7 +218,7 @@
     const cfg = getConfig();
     const sess = await ensureFreshSession();
     if (!sess || !cfg.url || !cfg.anonKey) {
-      throw new Error(txt('Sign in to Supabase first', 'Сначала войдите в аккаунт Supabase'));
+      throw new Error(txt('Sign in to NoctraCloud first', 'Сначала войдите в аккаунт NoctraCloud'));
     }
     const headers = Object.assign({
       apikey: cfg.anonKey,
@@ -242,12 +240,6 @@
     }
     if (!res.ok) {
       const detail = (data && typeof data === 'object' && (data.message || data.hint || data.details || data.error)) || text || `HTTP ${res.status}`;
-      if (/relation.*does not exist|could not find the table/i.test(String(detail))) {
-        throw new Error(txt(
-          'Tables not created yet. Run supabase_setup.sql in Supabase SQL Editor.',
-          'Таблицы ещё не созданы. Выполните supabase_setup.sql в Supabase SQL Editor.'
-        ));
-      }
       throw new Error(String(detail));
     }
     return data;
@@ -270,8 +262,11 @@
     lastInfoMsg = '';
     updateUI();
     connectRealtime();
-    await syncNow({ forcePush: false, showToastSuccess: false });
-    toast(txt('Signed in to Supabase Cloud!', 'Вход в облако Supabase выполнен!'), 'success');
+    if (window.NoctraConnectJam && typeof window.NoctraConnectJam.syncAndroidBackgroundStandby === 'function') {
+      window.NoctraConnectJam.syncAndroidBackgroundStandby();
+    }
+    await syncNow({ forcePush: false, forcePull: true, showToastSuccess: false });
+    toast(txt('Signed in to NoctraCloud!', 'Вход в NoctraCloud выполнен!'), 'success');
     return sess;
   }
 
@@ -291,11 +286,13 @@
       lastInfoMsg = '';
       updateUI();
       connectRealtime();
-      await syncNow({ forcePush: true, showToastSuccess: false });
-      toast(txt('Account created & synced!', 'Аккаунт создан и синхронизирован!'), 'success');
+      if (window.NoctraConnectJam && typeof window.NoctraConnectJam.syncAndroidBackgroundStandby === 'function') {
+        window.NoctraConnectJam.syncAndroidBackgroundStandby();
+      }
+      await syncNow({ forcePush: true, forcePull: true, showToastSuccess: false });
+      toast(txt('NoctraCloud account created & synced!', 'Аккаунт NoctraCloud создан и синхронизирован!'), 'success');
       return { session: sess, needsEmailConfirm: false };
     }
-    // Supabase has "Confirm email" enabled
     lastErrorMsg = '';
     lastInfoMsg = txt(
       'Check your inbox to confirm your email, then click Sign In.',
@@ -316,8 +313,11 @@
     clearSession();
     lastErrorMsg = '';
     lastInfoMsg = '';
+    if (window.NoctraConnectJam && typeof window.NoctraConnectJam.syncAndroidBackgroundStandby === 'function') {
+      window.NoctraConnectJam.syncAndroidBackgroundStandby();
+    }
     updateUI();
-    toast(txt('Signed out of Supabase', 'Вы вышли из аккаунта Supabase'), 'info');
+    toast(txt('Signed out of NoctraCloud', 'Вы вышли из NoctraCloud'), 'info');
   }
 
   /* ── Lossless Two-Way Cloud Sync ───────────────────────────────────── */
@@ -379,7 +379,6 @@
         const mergeRes = CS.mergeCloudIntoLocal(remote.payload, mediaDoc);
         if (mergeRes.localChanged) {
           CS.notifyAppReloaded();
-          try { window.dispatchEvent(new Event('noctra:cloud-synced')); } catch (_) {}
         }
         if (mergeRes.cloudNeedsPush && !pullOnly) {
           needPush = true;
@@ -429,12 +428,13 @@
 
       lastSyncAt = Date.now();
       lastErrorMsg = '';
+      try { window.dispatchEvent(new Event('noctra:cloud-synced')); } catch (_) {}
       if (showToastSuccess) {
-        toast(txt('Synced with Supabase Cloud ✨', 'Синхронизировано с Supabase ✨'), 'success');
+        toast(txt('Synced with NoctraCloud ✨', 'Синхронизировано с NoctraCloud ✨'), 'success');
       }
       return true;
     } catch (err) {
-      lastErrorMsg = (err && err.message) || 'Supabase sync error';
+      lastErrorMsg = (err && err.message) || 'NoctraCloud sync error';
       if (showToastSuccess) toast(lastErrorMsg, 'error');
       return false;
     } finally {
@@ -454,7 +454,7 @@
       const remoteRev = Number(metaRow.revision) || 0;
       const savedRev = Number(localStorage.getItem(REV_KEY)) || 0;
       if (remoteRev > savedRev && metaRow.device_id !== CS.getDeviceId()) {
-        await syncNow({ pullOnly: false, showToastSuccess: false });
+        await syncNow({ pullOnly: false, forcePull: true, showToastSuccess: false });
       } else if (CS.isDirty()) {
         await syncNow({ forcePush: false, showToastSuccess: false });
       }
@@ -480,7 +480,7 @@
     }
   }
 
-  /* ── Supabase Realtime WebSocket (Instant Cross-Device Live Updates) ── */
+  /* ── Realtime WebSocket (Instant Cross-Device Live Updates) ────────── */
   function disconnectRealtime() {
     rtConnected = false;
     clearTimeout(rtReconnectTimer);
@@ -534,7 +534,7 @@
               ws.send(JSON.stringify({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(rtRef++) }));
             } catch (_) {}
           }
-        }, 25000);
+        }, 22000);
       };
 
       ws.onmessage = (ev) => {
@@ -549,7 +549,7 @@
             const rec = msg.payload && msg.payload.data && msg.payload.data.record;
             const CS = window.NoctraCloudSync;
             if (rec && CS && rec.device_id !== CS.getDeviceId()) {
-              syncNow({ pullOnly: false, showToastSuccess: false });
+              syncNow({ pullOnly: false, forcePull: true, showToastSuccess: false });
             }
           }
         } catch (_) {}
@@ -565,7 +565,7 @@
         clearInterval(rtHeartbeat);
         updateUI();
         if (getSession() && isAutoOn()) {
-          rtReconnectTimer = setTimeout(connectRealtime, 10000);
+          rtReconnectTimer = setTimeout(connectRealtime, 8000);
         }
       };
     } catch (_) {
@@ -573,15 +573,132 @@
     }
   }
 
+  /* ── Green Active-Sync Indicator in Sidebar ────────────────────────── */
+  function updateSidebarSyncIndicator(signedIn, syncing, live) {
+    const navSettings = document.getElementById('nav-settings');
+    if (!navSettings || !navSettings.parentElement) return;
+
+    let pill = document.getElementById('noctra-sidebar-sync-pill');
+    if (!pill) {
+      pill = document.createElement('button');
+      pill.type = 'button';
+      pill.id = 'noctra-sidebar-sync-pill';
+      pill.className = 'noctra-sidebar-sync-pill hidden';
+      pill.innerHTML = `
+        <span class="nss-dot"></span>
+        <span class="nss-label" data-no-i18n>NoctraCloud</span>
+      `;
+      pill.addEventListener('click', () => {
+        if (getSession()) {
+          syncNow({ forcePush: true, forcePull: true, showToastSuccess: true });
+        } else {
+          navSettings.click();
+        }
+      });
+      navSettings.parentElement.insertBefore(pill, navSettings);
+    }
+
+    const active = Boolean(signedIn && isAutoOn());
+    pill.classList.toggle('hidden', !active);
+    pill.classList.toggle('is-syncing', Boolean(syncing));
+    pill.classList.toggle('is-live', Boolean(live));
+    const sess = getSession();
+    const email = (sess && sess.user && sess.user.email) ? ` (${sess.user.email})` : '';
+    pill.title = syncing
+      ? txt(`NoctraCloud: syncing…${email}`, `NoctraCloud: синхронизация…${email}`)
+      : txt(`NoctraCloud active${email} • Click to sync now`, `NoctraCloud: синхронизация активна${email} • Нажмите для синхронизации`);
+  }
+
+  /* ── Android Dynamic Card Mount (with Noctra Emblem!) ──────────────── */
+  function ensureCardMounted() {
+    const existing = document.getElementById('card-supabase');
+    if (existing) return existing;
+    const section = document.querySelector('.settings-section[data-cat="integrations"]');
+    if (!section) return null;
+    const group = section.querySelector('.m3-group') || section;
+    const card = document.createElement('div');
+    card.className = 'setting-item sb-card noctracloud-settings-card';
+    card.id = 'card-supabase';
+    card.innerHTML = `
+      <div class="setting-item-top" style="align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:11px;min-width:0;flex:1;">
+          <span class="nc-brand-emblem" aria-hidden="true">
+            <img src="assets/icon.png" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='block';">
+            <svg style="display:none;" width="22" height="22" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="9.5" stroke="#c4b5fd" stroke-width="1.8"/>
+              <circle cx="12" cy="12" r="3.2" fill="#e879f9"/>
+              <path d="M12 2.5A9.5 9.5 0 0 1 21.5 12" stroke="#e879f9" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </span>
+          <div style="display:flex;flex-direction:column;gap:2px;min-width:0;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="setting-name" data-no-i18n>NoctraCloud</span>
+              <span class="noctra-beta-badge" data-no-i18n>CLOUD 2.0</span>
+            </div>
+            <span class="setting-hint" id="supabase-status-label" data-no-i18n></span>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+          <button type="button" class="btn-outline-pill" id="btn-open-whats-new" data-no-i18n onclick="window.NoctraOnboarding && window.NoctraOnboarding.openWhatsNew()">✨ ${txt("What's new", 'Что нового')}</button>
+          <button type="button" class="btn-outline-pill hidden" id="btn-supabase-logout" data-no-i18n>${txt('Sign out', 'Выйти')}</button>
+        </div>
+      </div>
+      <details class="sb-config-details" id="supabase-config-details" hidden>
+        <summary data-no-i18n>⚙ ${txt('Custom NoctraCloud server (URL & Key)', 'Свой сервер NoctraCloud (URL и ключ)')}</summary>
+        <div class="sb-config-fields">
+          <input type="url" class="sb-input" id="supabase-input-url" placeholder="https://xxxx.supabase.co" autocomplete="off">
+          <input type="password" class="sb-input" id="supabase-input-key" placeholder="Publishable / Anon Key" autocomplete="off">
+          <button type="button" class="btn-outline-pill" id="btn-supabase-save-cfg" data-no-i18n>${txt('Save', 'Сохранить')}</button>
+        </div>
+      </details>
+      <div class="sb-auth-box" id="supabase-auth-box">
+        <div class="sb-auth-tabs">
+          <button type="button" class="sb-tab active" id="btn-sb-tab-signin" data-no-i18n>${txt('Sign in', 'Вход')}</button>
+          <button type="button" class="sb-tab" id="btn-sb-tab-signup" data-no-i18n>${txt('Create account', 'Регистрация')}</button>
+        </div>
+        <div class="sb-auth-fields">
+          <input type="email" class="sb-input" id="supabase-input-email" placeholder="Email" autocomplete="email">
+          <input type="password" class="sb-input" id="supabase-input-pass" placeholder="${txt('Password (min 6 chars)', 'Пароль (от 6 симв.)')}" autocomplete="current-password">
+        </div>
+        <div class="sb-auth-actions">
+          <button type="button" class="btn-pill-primary" id="btn-supabase-submit" data-no-i18n>${txt('Sign in to NoctraCloud', 'Войти в NoctraCloud')}</button>
+        </div>
+      </div>
+      <div class="sb-signed-box" id="supabase-signed-box" hidden>
+        <div class="sb-signed-meta">
+          <div class="sb-signed-user">
+            <strong id="supabase-user-email"></strong>
+            <span id="supabase-last-sync"></span>
+          </div>
+          <span class="sb-live-pill" id="supabase-live-pill" data-no-i18n>LIVE • NoctraCloud</span>
+        </div>
+        <div class="sb-signed-actions">
+          <button type="button" class="btn-pill-primary" id="btn-supabase-sync" data-no-i18n>${txt('Sync now', 'Синхронизировать сейчас')}</button>
+        </div>
+        <div class="sb-auto-row">
+          <div>
+            <div class="sb-auto-title" data-no-i18n>${txt('Instant sync', 'Мгновенная синхронизация')}</div>
+            <div class="sb-auto-sub" data-no-i18n>${txt('Real-time sync across PC and phone via NoctraCloud', 'Мгновенная синхронизация избранного, плейлистов и стриков')}</div>
+          </div>
+          <button type="button" class="effect-switch-btn active" id="btn-supabase-auto"><span class="thumb"></span></button>
+        </div>
+      </div>
+      <div class="sb-feedback hidden" id="supabase-feedback"></div>`;
+    group.insertBefore(card, group.querySelector('.setting-item') || null);
+    return card;
+  }
+
   /* ── Settings UI Binding ───────────────────────────────────────────── */
   function updateUI() {
+    const sess = getSession();
+    const signedIn = Boolean(sess);
+    updateSidebarSyncIndicator(signedIn, busy || syncInFlight, rtConnected);
+
     const card = document.getElementById('card-supabase');
     if (!card) return;
 
     const cfg = getConfig();
     const configured = hasConfig();
-    const sess = getSession();
-    const signedIn = Boolean(sess);
 
     card.classList.toggle('is-connected', signedIn);
     card.classList.toggle('is-busy', busy || syncInFlight);
@@ -618,25 +735,20 @@
     if (statusEl) {
       if (signedIn) {
         statusEl.textContent = syncInFlight
-          ? txt('Syncing with Noctra Cloud…', 'Синхронизация с Noctra Cloud…')
+          ? txt('Syncing with NoctraCloud…', 'Синхронизация с NoctraCloud…')
           : txt(
-            `Signed in as ${sess.user.email} — instant cloud sync active`,
-            `Вы вошли как ${sess.user.email} — мгновенная облачная синхронизация`
+            `Signed in as ${sess.user.email} — NoctraCloud active`,
+            `Аккаунт ${sess.user.email} — облако NoctraCloud активно`
           );
       } else if (configured) {
-        statusEl.textContent = cfg.bundled
-          ? txt(
-            'Sign in or create a Noctra Cloud account — syncs instantly across devices',
-            'Войдите или создайте аккаунт Noctra Cloud — мгновенная синхронизация между устройствами'
-          )
-          : txt(
-            'Project connected — sign in or create an account to sync instantly',
-            'Проект подключён — войдите или зарегистрируйтесь для мгновенной синхронизации'
-          );
+        statusEl.textContent = txt(
+          'Sign in or create a NoctraCloud account — syncs instantly across PC & phone',
+          'Войдите или создайте аккаунт NoctraCloud — мгновенная синхронизация ПК и телефона'
+        );
       } else {
         statusEl.textContent = txt(
-          'Connect your Supabase project for instant real-time sync across devices',
-          'Подключите ваш проект Supabase для мгновенной синхронизации между устройствами'
+          'Connect NoctraCloud for instant real-time sync across devices',
+          'Подключите NoctraCloud для мгновенной синхронизации между устройствами'
         );
       }
     }
@@ -649,14 +761,14 @@
     if (livePill) {
       livePill.classList.toggle('is-live', signedIn && rtConnected);
       livePill.textContent = rtConnected
-        ? txt('LIVE • Realtime', 'LIVE • В реальном времени')
-        : txt('Cloud Ready', 'Облако активно');
+        ? txt('LIVE • NoctraCloud', 'LIVE • В сети')
+        : txt('NoctraCloud Active', 'Облако активно');
     }
     if (metaEl) {
       const savedRev = lastRevision || Number(localStorage.getItem(REV_KEY)) || 0;
       const when = formatTimeShort(lastSyncAt);
       metaEl.textContent = when
-        ? txt(`Last sync: ${when}${savedRev ? ` · rev #${savedRev}` : ''}`, `Последняя синхронизация: ${when}${savedRev ? ` · вер. #${savedRev}` : ''}`)
+        ? txt(`Synced: ${when}${savedRev ? ` · #${savedRev}` : ''}`, `Синхронизировано: ${when}${savedRev ? ` · #${savedRev}` : ''}`)
         : txt('Ready to sync', 'Готово к синхронизации');
     }
 
@@ -667,8 +779,8 @@
       submitBtn.textContent = busy
         ? txt('Please wait…', 'Подождите…')
         : (authMode === 'signup'
-          ? txt('Create account', 'Зарегистрироваться')
-          : txt('Sign in', 'Войти'));
+          ? txt('Create NoctraCloud account', 'Создать аккаунт NoctraCloud')
+          : txt('Sign in to NoctraCloud', 'Войти в NoctraCloud'));
     }
     if (syncBtn) syncBtn.disabled = busy || syncInFlight;
     if (autoBtn) {
@@ -690,75 +802,9 @@
     }
   }
 
-  function ensureCardMounted() {
-    if (document.getElementById('card-supabase')) return document.getElementById('card-supabase');
-    const section = document.querySelector('.settings-section[data-cat="integrations"]');
-    if (!section) return null;
-    const group = section.querySelector('.m3-group') || section;
-    const card = document.createElement('div');
-    card.className = 'setting-item sb-card';
-    card.id = 'card-supabase';
-    card.innerHTML = `
-      <div class="setting-item-top" style="align-items:center;justify-content:space-between;gap:10px;">
-        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-          <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="#3ECF8E" d="M13.5 21.5c-.6.8-1.9.4-1.9-.6V13H4.8c-.9 0-1.4-1.1-.8-1.8L10.5 2.5c.6-.8 1.9-.4 1.9.6V11h6.8c.9 0 1.4 1.1.8 1.8l-6.5 8.7z"/></svg>
-          <div style="display:flex;flex-direction:column;gap:2px;min-width:0;">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span class="setting-name" data-no-i18n>Noctra Cloud (Supabase)</span>
-              <span class="noctra-beta-badge">NEW</span>
-            </div>
-            <span class="setting-hint" id="supabase-status-label" data-no-i18n></span>
-          </div>
-        </div>
-        <button type="button" class="btn-outline-pill hidden" id="btn-supabase-logout" data-no-i18n>${txt('Sign out', 'Выйти')}</button>
-      </div>
-      <details class="sb-config-details" id="supabase-config-details" hidden>
-        <summary data-no-i18n>⚙ ${txt('Supabase project settings (URL & Anon Key)', 'Настройки проекта Supabase (URL и Anon Key)')}</summary>
-        <div class="sb-config-fields">
-          <input type="url" class="sb-input" id="supabase-input-url" placeholder="https://xxxx.supabase.co" autocomplete="off">
-          <input type="password" class="sb-input" id="supabase-input-key" placeholder="Anon / Publishable Key" autocomplete="off">
-          <button type="button" class="btn-outline-pill" id="btn-supabase-save-cfg" data-no-i18n>${txt('Save', 'Сохранить')}</button>
-        </div>
-      </details>
-      <div class="sb-auth-box" id="supabase-auth-box">
-        <div class="sb-auth-tabs">
-          <button type="button" class="sb-tab active" id="btn-sb-tab-signin" data-no-i18n>${txt('Sign in', 'Вход')}</button>
-          <button type="button" class="sb-tab" id="btn-sb-tab-signup" data-no-i18n>${txt('Create account', 'Регистрация')}</button>
-        </div>
-        <div class="sb-auth-fields">
-          <input type="email" class="sb-input" id="supabase-input-email" placeholder="Email" autocomplete="email">
-          <input type="password" class="sb-input" id="supabase-input-pass" placeholder="${txt('Password (min 6 chars)', 'Пароль (от 6 симв.)')}" autocomplete="current-password">
-        </div>
-        <div class="sb-auth-actions">
-          <button type="button" class="btn-pill-primary" id="btn-supabase-submit" data-no-i18n>${txt('Sign in', 'Войти')}</button>
-        </div>
-      </div>
-      <div class="sb-signed-box" id="supabase-signed-box" hidden>
-        <div class="sb-signed-meta">
-          <div class="sb-signed-user">
-            <strong id="supabase-user-email"></strong>
-            <span id="supabase-last-sync"></span>
-          </div>
-          <span class="sb-live-pill" id="supabase-live-pill">Cloud Ready</span>
-        </div>
-        <div class="sb-signed-actions">
-          <button type="button" class="btn-pill-primary" id="btn-supabase-sync" data-no-i18n>${txt('Sync now', 'Синхронизировать сейчас')}</button>
-        </div>
-        <div class="sb-auto-row">
-          <div>
-            <div class="sb-auto-title" data-no-i18n>${txt('Instant sync', 'Мгновенная синхронизация')}</div>
-            <div class="sb-auto-sub" data-no-i18n>${txt('Real-time sync via Supabase Realtime', 'Синхронизация в реальном времени через Supabase')}</div>
-          </div>
-          <button type="button" class="effect-switch-btn active" id="btn-supabase-auto"><span class="thumb"></span></button>
-        </div>
-      </div>
-      <div class="sb-feedback hidden" id="supabase-feedback"></div>`;
-    group.insertBefore(card, group.querySelector('.setting-item') || null);
-    return card;
-  }
-
   function bindUI() {
     const card = ensureCardMounted();
+    updateUI();
     if (!card || card._sbBound) return;
     card._sbBound = true;
 
@@ -768,13 +814,13 @@
         const u = document.getElementById('supabase-input-url')?.value || '';
         const k = document.getElementById('supabase-input-key')?.value || '';
         if (!/^https?:\/\/[^/\s]+/i.test(u.trim()) || k.trim().length < 20) {
-          lastErrorMsg = txt('Enter valid Supabase Project URL (https://xxx.supabase.co) and Anon Key', 'Укажите корректный Project URL (https://xxx.supabase.co) и Anon Key');
+          lastErrorMsg = txt('Enter valid NoctraCloud URL and Key', 'Укажите корректный URL и ключ NoctraCloud');
           updateUI();
           return;
         }
         saveConfig(u, k);
         lastErrorMsg = '';
-        lastInfoMsg = txt('Supabase project saved!', 'Настройки проекта Supabase сохранены!');
+        lastInfoMsg = txt('NoctraCloud settings saved!', 'Настройки NoctraCloud сохранены!');
         const det = document.getElementById('supabase-config-details');
         if (det) det.open = false;
         updateUI();
@@ -795,7 +841,6 @@
 
     const handleSubmit = async () => {
       if (busy) return;
-      // Auto-save URL/Key if the user typed them without clicking "Save config" first (non-bundled mode)
       if (!getConfig().bundled) {
         const u = document.getElementById('supabase-input-url')?.value || '';
         const k = document.getElementById('supabase-input-key')?.value || '';
@@ -829,7 +874,7 @@
     });
 
     document.getElementById('btn-supabase-sync')?.addEventListener('click', () => {
-      syncNow({ forcePush: true, showToastSuccess: true });
+      syncNow({ forcePush: true, forcePull: true, showToastSuccess: true });
     });
 
     document.getElementById('btn-supabase-logout')?.addEventListener('click', () => {
@@ -842,11 +887,11 @@
       updateUI();
       if (next) {
         connectRealtime();
-        syncNow({ forcePush: false, showToastSuccess: false });
-        toast(txt('Instant Supabase sync enabled', 'Мгновенная синхронизация Supabase включена'), 'success');
+        syncNow({ forcePush: false, forcePull: true, showToastSuccess: false });
+        toast(txt('Instant NoctraCloud sync enabled', 'Мгновенная синхронизация NoctraCloud включена'), 'success');
       } else {
         disconnectRealtime();
-        toast(txt('Instant Supabase sync paused', 'Автосинхронизация Supabase приостановлена'), 'info');
+        toast(txt('NoctraCloud auto-sync paused', 'Автосинхронизация NoctraCloud приостановлена'), 'info');
       }
     });
 
@@ -876,14 +921,14 @@
         setTimeout(() => {
           syncNow({ forcePush: false, forcePull: true, showToastSuccess: false });
           connectRealtime();
-        }, 150);
+        }, 250);
       }
     }
 
     pollTimer = setInterval(checkRemoteUpdatesLight, POLL_INTERVAL_MS);
     window.addEventListener('online', () => {
       if (getSession() && isAutoOn()) {
-        syncNow({ forcePush: false, showToastSuccess: false });
+        syncNow({ forcePush: false, forcePull: true, showToastSuccess: false });
         connectRealtime();
       }
     });
@@ -900,7 +945,8 @@
     signOut,
     syncNow,
     flushNow,
-    updateUI
+    updateUI,
+    isLive: () => Boolean(getSession() && isAutoOn())
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

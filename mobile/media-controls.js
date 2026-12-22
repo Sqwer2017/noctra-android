@@ -64,6 +64,26 @@ module.exports = function mediaControls() {
     // resolves with the answer once the system dialog is closed
     allow: () => plugin.allowBackground().then((r) => !!(r && r.unrestricted)).catch(() => false),
   };
+
+  // Native Connect Standby bridge: keeps WebView timers, CPU & Wi-Fi wake locks, and foreground media session alive
+  // when minimized or with the screen off so Noctra Connect from PC can start/switch tracks instantly!
+  const tickHandlers = new Set();
+  plugin.addListener('connectTick', (ev) => {
+    tickHandlers.forEach((fn) => { try { fn(ev); } catch (_) {} });
+  });
+  window.MurielConnectNative = {
+    setStandby: (enabled, opts = {}) => plugin.setConnectStandby({
+      enabled: !!enabled,
+      title: opts.title || 'NoctraCloud Connect',
+      subtitle: opts.subtitle || 'В сети • Готово к управлению'
+    }).catch(() => {}),
+    wakeForRemotePlay: () => plugin.wakeForRemotePlay().catch(() => {}),
+    onTick: (fn) => {
+      if (typeof fn !== 'function') return () => {};
+      tickHandlers.add(fn);
+      return () => tickHandlers.delete(fn);
+    }
+  };
   const ASKED = 'muriel_bg_asked';
   // Android 13+ shows an app's notifications only once it asked for them; many phones hide the playback notification
   // too, and then there is no play button after a game or a call took the music (#25). The island needs them as

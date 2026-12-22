@@ -216,13 +216,23 @@ if (Capacitor.getPlatform() === 'android') {
   });
 }
 
-// muriel://link?code=… (the QR code in Settings → Sync, scanned with the camera) opens the app; sync.js links it
+// noctra://... and https://sqwer2017.github.io/noctra*/open.html deep links (Jam, Tracks, Albums, Artists, Playlists, Sync)
 {
   const { App } = require('@capacitor/app');
   const deliver = (url) => {
-    if (!url || !/^muriel:/i.test(url)) return;
-    const go = () => window.dispatchEvent(new CustomEvent('muriel:deeplink', { detail: url }));
-    if (window.MurielSync) go(); else window.addEventListener('muriel:ready', () => setTimeout(go, 300), { once: true });
+    if (!url) return;
+    const s = String(url).trim();
+    if (!/^(?:noctra:|muriel:|https?:\/\/sqwer2017\.github\.io\/noctra)/i.test(s)) return;
+    if (/oauth2redirect/i.test(s)) return; // handled by google-drive.js
+    const go = () => {
+      try { window.dispatchEvent(new CustomEvent('muriel:deeplink', { detail: s })); } catch (_) {}
+      try { window.dispatchEvent(new CustomEvent('noctra:deeplink', { detail: s })); } catch (_) {}
+      try {
+        if (typeof window.handleNoctraDeepLink === 'function') window.handleNoctraDeepLink(s);
+      } catch (_) {}
+    };
+    if (window.MurielCore) setTimeout(go, 120);
+    else window.addEventListener('muriel:ready', () => setTimeout(go, 350), { once: true });
   };
   App.addListener('appUrlOpen', (e) => deliver(e && e.url));
   App.getLaunchUrl().then((r) => deliver(r && r.url)).catch(() => {});

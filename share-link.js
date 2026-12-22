@@ -9,7 +9,7 @@
 // (ref = video id), "s" = SoundCloud (ref = track URL), "u" = anything else with a URL. Songs from files on
 // the device can't be shared and are left out. Used by the app (app.js), the website (site/play) and tests.
 (function (root) {
-  const WEB = 'https://cloverscripts.github.io/riff-muriel/play/';
+  const WEB = 'https://sqwer2017.github.io/noctra-android/open.html?type=playlist';
   const MAX_TRACKS = 500;
   const clip = (s, n) => String(s == null ? '' : s).slice(0, n);
   const YT_ID = /^[A-Za-z0-9_-]{11}$/;
@@ -168,7 +168,7 @@
   }
 
   const webLink = (payload) => `${WEB}#p=${payload}`;
-  const appLink = (payload) => `muriel://playlist?p=${payload}`;
+  const appLink = (payload) => `noctra://playlist?p=${payload}`;
 
   const api = { encode, decode, payloadFrom, fillInfo, tidy, webLink, appLink, packTrack, unpackTrack, WEB };
   if (typeof module === 'object' && module.exports) module.exports = api;

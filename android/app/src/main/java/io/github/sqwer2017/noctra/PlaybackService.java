@@ -76,14 +76,14 @@ public class PlaybackService extends Service {
         return START_NOT_STICKY;
     }
 
-    // foreground while playing and for a while after a pause; then the notification stays but can be swiped away
+    // foreground while playing or Connect standby is active, and for a while after a pause
     private void show(boolean mustStartForeground) {
         Notification n = MediaControlsPlugin.notification;
         if (n == null) { stopSelf(); return; }
-        boolean playing = MediaControlsPlugin.playing;
+        boolean active = MediaControlsPlugin.playing || MediaControlsPlugin.connectStandby;
         handler.removeCallbacks(leaveForeground);
         try {
-            if (!foreground && (playing || mustStartForeground)) {
+            if (!foreground && (active || mustStartForeground)) {
                 int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK : 0;
                 ServiceCompat.startForeground(this, MediaControlsPlugin.NOTIFICATION_ID, n, type);
                 foreground = true;
@@ -95,7 +95,7 @@ public class PlaybackService extends Service {
             // not allowed to go foreground right now (Android 12+ from the background): just show it
             try { getSystemService(NotificationManager.class).notify(MediaControlsPlugin.NOTIFICATION_ID, n); } catch (Exception ignored) {}
         }
-        if (foreground && !playing) handler.postDelayed(leaveForeground, PAUSED_FOREGROUND_MS);
+        if (foreground && !active) handler.postDelayed(leaveForeground, PAUSED_FOREGROUND_MS);
     }
 
     // the app was swiped away: the music stopped with it, so the controls go too

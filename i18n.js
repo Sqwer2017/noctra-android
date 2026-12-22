@@ -89,7 +89,29 @@
 
   // ---------- in the app ----------
   const read = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
-  let lang = normLang(read(KEY) || 'en');
+  function detectSystemLang() {
+    try {
+      const list = (typeof navigator !== 'undefined' && Array.isArray(navigator.languages) && navigator.languages.length)
+        ? navigator.languages
+        : [typeof navigator !== 'undefined' ? navigator.language : 'en'];
+      for (let i = 0; i < list.length; i++) {
+        const raw = String(list[i] || '').trim();
+        if (!raw) continue;
+        const low = raw.toLowerCase();
+        const base = low.split(/[-_]/)[0];
+        if (base === 'zh') return (low.includes('tw') || low.includes('hk') || low.includes('hant')) ? 'zh-TW' : 'zh-CN';
+        if (base === 'be') return 'ru';
+        if (LANG_RE.test(base)) return base;
+      }
+    } catch (_) {}
+    return 'en';
+  }
+  let initialSavedLang = read(KEY) || read('riff_ui_lang');
+  if (!initialSavedLang) {
+    initialSavedLang = detectSystemLang();
+    try { localStorage.setItem(KEY, initialSavedLang); } catch (_) {}
+  }
+  let lang = normLang(initialSavedLang || 'en');
   let dict = new Map(); // English (normalised) -> translation, for `lang`
   let back = new Map(); // translation -> English: text code put in already translated
   let prevBack = new Map(); // the same for the language before a switch: its words on the page go back to English

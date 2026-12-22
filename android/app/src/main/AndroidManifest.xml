@@ -25,16 +25,22 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- noctra://link?code=… from the QR code in Settings → Sync (opens the app and links it) -->
+            <!-- noctra:// deep links (jam, track, album, artist, profile, link, playlist, oauth2redirect) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="noctra" android:host="link" />
-                <!-- noctra://playlist?p=… from a shared playlist link (adds the playlist) -->
-                <data android:scheme="noctra" android:host="playlist" />
-                <!-- Noctra Google Drive OAuth callback (legacy scheme) -->
-                <data android:scheme="noctra" android:host="oauth2redirect" />
+                <data android:scheme="noctra" />
+                <data android:scheme="muriel" />
+            </intent-filter>
+
+            <!-- HTTPS share & QR links (open.html on GitHub Pages) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="sqwer2017.github.io" android:pathPrefix="/noctra-android/open.html" />
+                <data android:scheme="https" android:host="sqwer2017.github.io" android:pathPrefix="/noctra/open.html" />
             </intent-filter>
 
             <!-- Google's Android OAuth client uses the client-ID custom scheme,
@@ -68,6 +74,10 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
