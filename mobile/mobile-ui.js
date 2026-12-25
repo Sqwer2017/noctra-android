@@ -2087,20 +2087,54 @@
       return { plays, minutes: Math.round(secs / 60) };
     } catch (e) { return { plays: 0, minutes: 0 }; }
   }
+  function pickDailyQuestIds(dateStr) {
+    const dKey = String(dateStr || (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })());
+    let seed = 2166136261;
+    const seedStr = `noctra-daily-quests-v2:${dKey}`;
+    for (let i = 0; i < seedStr.length; i++) {
+      seed ^= seedStr.charCodeAt(i);
+      seed = Math.imul(seed, 16777619);
+    }
+    const rand = () => {
+      seed = (seed + 0x6D2B79F5) | 0;
+      let tVal = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      tVal = (tVal + Math.imul(tVal ^ (tVal >>> 7), 61 | tVal)) ^ tVal;
+      return ((tVal ^ (tVal >>> 14)) >>> 0) / 4294967296;
+    };
+    const allIds = ['immersion', 'collector', 'nightMarathon', 'trailblazer', 'albumAesthete', 'soundAlchemist', 'noSkips', 'freshDrop', 'vibeCurator', 'waveSurfer', 'betweenLines', 'timeMachine'];
+    for (let i = allIds.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      const tmp = allIds[i]; allIds[i] = allIds[j]; allIds[j] = tmp;
+    }
+    return allIds.slice(0, 3);
+  }
   function dailyQuests() {
     const ru = localStorage.getItem('muriel_ui_lang') === 'ru';
     const stats = todayStats();
     const prog = progressionStore();
-    const favoritesToday = Number(prog.daily && prog.daily.favoritesAdded) || 0;
+    const d = (prog && prog.daily) || {};
+    const favoritesToday = Number(d.favoritesAdded) || 0;
     const claimed = (id) => {
       try { return !!(window.NoctraXP && typeof window.NoctraXP.questClaimed === 'function' && window.NoctraXP.questClaimed(id)); } catch (e) { return false; }
     };
-    const defs = [
-      { id: 'immersion', title: ru ? 'Погружение' : 'Deep dive', goal: 30, val: Math.min(30, stats.minutes), unit: ru ? 'мин' : 'min', xp: 10 },
-      { id: 'collector', title: ru ? 'Коллекционер' : 'Collector', goal: 3, val: Math.min(3, favoritesToday), unit: ru ? 'в избранном' : 'favorites', xp: 5 },
-      { id: 'nightMarathon', title: ru ? 'Ночной марафон' : 'Night marathon', goal: 10, val: Math.min(10, stats.plays), unit: ru ? 'треков' : 'tracks', xp: 8 }
-    ];
-    return defs.map((q) => ({ ...q, claimed: claimed(q.id) }));
+    const pool = {
+      immersion: { id: 'immersion', title: ru ? 'Погружение' : 'Deep dive', goal: 30, val: Math.min(30, stats.minutes), unit: ru ? 'мин' : 'min', xp: 10 },
+      collector: { id: 'collector', title: ru ? 'Коллекционер' : 'Collector', goal: 3, val: Math.min(3, favoritesToday), unit: ru ? 'в избранном' : 'favorites', xp: 5 },
+      nightMarathon: { id: 'nightMarathon', title: ru ? 'Ночной марафон' : 'Night marathon', goal: 10, val: Math.min(10, stats.plays), unit: ru ? 'треков' : 'tracks', xp: 8 },
+      trailblazer: { id: 'trailblazer', title: ru ? 'Первооткрыватель' : 'Trailblazer', goal: 3, val: Math.min(3, Array.isArray(d.newArtists) ? d.newArtists.length : 0), unit: ru ? 'артистов' : 'artists', xp: 10 },
+      albumAesthete: { id: 'albumAesthete', title: ru ? 'Альбомный эстет' : 'Album aesthete', goal: 5, val: Math.min(5, Number(d.maxAlbumStreak) || 0), unit: ru ? 'треков подряд' : 'in a row', xp: 10 },
+      soundAlchemist: { id: 'soundAlchemist', title: ru ? 'Алхимик звука' : 'Sound alchemist', goal: 3, val: Math.min(3, Number(d.effectTracks) || 0), unit: ru ? 'треков с FX' : 'FX tracks', xp: 8 },
+      noSkips: { id: 'noSkips', title: ru ? 'Без скипов' : 'No skips', goal: 5, val: Math.min(5, Number(d.maxNoSkipStreak) || 0), unit: ru ? 'подряд' : 'in a row', xp: 10 },
+      freshDrop: { id: 'freshDrop', title: ru ? 'Свежий дроп' : 'Fresh drop', goal: 2, val: Math.min(2, Array.isArray(d.freshDropIds) ? d.freshDropIds.length : 0), unit: ru ? 'новинок' : 'releases', xp: 8 },
+      vibeCurator: { id: 'vibeCurator', title: ru ? 'Куратор вайба' : 'Vibe curator', goal: 3, val: Math.min(3, Number(d.curatedTracks) || 0), unit: ru ? 'треков' : 'tracks', xp: 8 },
+      waveSurfer: { id: 'waveSurfer', title: ru ? 'Сёрфер волны' : 'Wave surfer', goal: 5, val: Math.min(5, Array.isArray(d.waveMixIds) ? d.waveMixIds.length : 0), unit: ru ? 'треков' : 'tracks', xp: 8 },
+      betweenLines: { id: 'betweenLines', title: ru ? 'Между строк' : 'Between the lines', goal: 3, val: Math.min(3, Array.isArray(d.lyricsTrackIds) ? d.lyricsTrackIds.length : 0), unit: ru ? 'текстов' : 'lyrics', xp: 6 },
+      timeMachine: { id: 'timeMachine', title: ru ? 'Машина времени' : 'Time machine', goal: 2, val: Math.min(2, Array.isArray(d.timeMachineIds) ? d.timeMachineIds.length : 0), unit: ru ? 'треков' : 'tracks', xp: 10 }
+    };
+    const activeIds = (Array.isArray(d.activeQuestIds) && d.activeQuestIds.length === 3)
+      ? d.activeQuestIds
+      : pickDailyQuestIds(d.date);
+    return activeIds.map((id) => pool[id]).filter(Boolean).map((q) => ({ ...q, claimed: claimed(q.id) }));
   }
   function achCard(x, ru, compact) {
     const art = 'assets/profile/achievements/' + encodeURIComponent(x.icon);
@@ -2287,6 +2321,18 @@
     favoritesAdded: 0,
     completedTracks: 0,
     playlistXpClaimed: false,
+    newArtists: [],
+    albumStreakAlbum: '',
+    albumStreak: 0,
+    maxAlbumStreak: 0,
+    effectTracks: 0,
+    noSkipStreak: 0,
+    maxNoSkipStreak: 0,
+    freshDropIds: [],
+    curatedTracks: 0,
+    waveMixIds: [],
+    lyricsTrackIds: [],
+    timeMachineIds: [],
     quests: {}
   });
   const defaults = () => ({
@@ -2570,6 +2616,88 @@
   window.NoctraXP.questClaimed = (id) => {
     ensureDaily();
     return !!(p.daily.quests[id] && p.daily.quests[id].claimed);
+  };
+  window.NoctraXP.recordEvent = (eventType, payload) => {
+    ensureDaily();
+    const d = p.daily;
+    const pushUniq = (arrKey, val) => {
+      const clean = String(val || '').trim();
+      if (!clean) return false;
+      if (!Array.isArray(d[arrKey])) d[arrKey] = [];
+      if (d[arrKey].includes(clean)) return false;
+      d[arrKey].push(clean);
+      return true;
+    };
+    let changed = false;
+    if (eventType === 'manual_skip') {
+      if (d.noSkipStreak) { d.noSkipStreak = 0; changed = true; }
+    } else if (eventType === 'fresh_drop') {
+      changed = pushUniq('freshDropIds', payload);
+    } else if (eventType === 'curate') {
+      d.curatedTracks = (Number(d.curatedTracks) || 0) + (Number(payload) || 1);
+      changed = true;
+    } else if (eventType === 'wave_mix') {
+      changed = pushUniq('waveMixIds', payload);
+    } else if (eventType === 'lyrics_open') {
+      changed = pushUniq('lyricsTrackIds', payload);
+    } else if (eventType === 'track_start' && payload && typeof payload === 'object') {
+      const tid = String(payload.id || payload.title || '').trim();
+      const artist = String(payload.artist || '').trim();
+      const album = String(payload.album || '').trim();
+      const ctx = String(payload.context || '').toLowerCase();
+      if (artist) {
+        try {
+          const favA = JSON.parse(localStorage.getItem('riff_favorite_artists') || localStorage.getItem('muriel_followed_artists') || '[]');
+          const primary = artist.split(/[,&×•]|feat\.|ft\./i)[0].trim().toLowerCase();
+          const sub = Array.isArray(favA) && favA.some((a) => {
+            const nm = String(typeof a === 'string' ? a : (a && a.name) || '').trim().toLowerCase();
+            return nm && (nm === primary || artist.toLowerCase().includes(nm));
+          });
+          if (primary && !sub && pushUniq('newArtists', primary)) changed = true;
+        } catch (_) {}
+      }
+      if (album && album.length > 1) {
+        const key = `${artist.split(/[,&]/)[0].trim().toLowerCase()}::${album.toLowerCase()}`;
+        d.albumStreak = d.albumStreakAlbum === key ? ((Number(d.albumStreak) || 0) + 1) : 1;
+        d.albumStreakAlbum = key;
+        d.maxAlbumStreak = Math.max(Number(d.maxAlbumStreak) || 0, d.albumStreak);
+        changed = true;
+      } else if (ctx === 'album') {
+        d.albumStreak = (Number(d.albumStreak) || 0) + 1;
+        d.maxAlbumStreak = Math.max(Number(d.maxAlbumStreak) || 0, d.albumStreak);
+        changed = true;
+      }
+      if (ctx === 'releases' || ctx === 'new-releases') { if (pushUniq('freshDropIds', tid)) changed = true; }
+      if (/wave|mix|radio/.test(ctx)) { if (pushUniq('waveMixIds', tid)) changed = true; }
+      try {
+        const a = core() && core().audio;
+        const hasFx = Boolean((a && Math.abs((Number(a.playbackRate) || 1) - 1) > 0.03) || document.querySelector('#btn-effect-slowed.active, #btn-effect-nightcore.active, #btn-effect-8d.active, #btn-eq-toggle.active'));
+        if (hasFx) { d.effectTracks = (Number(d.effectTracks) || 0) + 1; changed = true; }
+      } catch (_) {}
+      d.noSkipStreak = (Number(d.noSkipStreak) || 0) + 1;
+      d.maxNoSkipStreak = Math.max(Number(d.maxNoSkipStreak) || 0, d.noSkipStreak);
+      changed = true;
+      if (tid) {
+        try {
+          const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+          const favs = JSON.parse(localStorage.getItem('devsize_favorites') || '[]');
+          const inLib = Array.isArray(favs) && favs.find((f) => f && (String(f.id) === tid || (f.title === payload.title && f.artist === payload.artist)));
+          if (inLib) {
+            const hist = JSON.parse(localStorage.getItem('devsize_history') || '[]');
+            const prevTs = Array.isArray(hist) ? hist.reduce((mx, h) => {
+              if (!h || (String(h.id) !== tid && (h.title !== payload.title || h.artist !== payload.artist))) return mx;
+              const ts = Number(h.playedAt || h.timestamp || 0);
+              return (ts > 0 && ts < Date.now() - 60000) ? Math.max(mx, ts) : mx;
+            }, 0) : 0;
+            const addedOld = Number(inLib.addedAt || 0) > 0 && Number(inLib.addedAt) < cutoff;
+            if ((prevTs > 0 && prevTs < cutoff) || (prevTs === 0 && addedOld)) {
+              if (pushUniq('timeMachineIds', tid)) changed = true;
+            }
+          }
+        } catch (_) {}
+      }
+    }
+    if (changed) persist(false);
   };
 })();
 

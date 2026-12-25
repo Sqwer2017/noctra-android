@@ -1,10 +1,11 @@
 /* =========================================================================
-   NOCTRACLOUD — Instant Auth + Realtime Two-Way Cloud Sync (PC & Android)
-   - Email/Password Sign In & Sign Up
-   - Split state/media tables (`noctra_user_state` + `noctra_user_media`)
-   - Lossless 2-way merge via `window.NoctraCloudSync` (newest favorites at #1!)
-   - Instant debounced push (~1.8s) + Realtime WebSocket live pull
-   - Live Green Active-Sync Indicator in Sidebar
+   NOCTRACLOUD (Android & Mobile) — Ultra-Low-Egress Instant Auth + Two-Way Sync
+   - Meta-first sync (80-byte revision check before downloading payload)
+   - Minimal POST responses (`select=revision,updated_at` = 45 bytes!)
+   - Tiered push debounce (6s for library edits, 180s for playback telemetry)
+   - Zero postgres_changes egress bloat (uses 90-byte Connect broadcast pings)
+   - Transparent pulsing emerald-green Noctra emblem at the VERY BOTTOM of mobile sidebar
+     + Settings toggle to show/hide it
    ========================================================================= */
 (function () {
   'use strict';
@@ -13,20 +14,20 @@
   const SESSION_KEY = 'noctra_supabase_session_v1';
   const AUTO_KEY = 'noctra_supabase_auto_v1';
   const REV_KEY = 'noctra_supabase_last_rev_v1';
+  const HASH_KEY = 'noctra_cloud_last_hash_v1';
+  const TOPBAR_ICON_KEY = 'noctra_cloud_topbar_icon_v1';
 
-  const PUSH_DEBOUNCE_MS = 1800;
-  const POLL_INTERVAL_MS = 45000;
+  const HIGH_PUSH_DEBOUNCE_MS = 6000;
+  const LOW_PUSH_DEBOUNCE_MS = 180000;
+  const POLL_INTERVAL_MS = 300000;
 
-  let authMode = 'signin'; // 'signin' | 'signup'
+  let authMode = 'signin';
   let busy = false;
   let syncInFlight = false;
-  let dirtyTimer = null;
+  let highDirtyTimer = null;
+  let lowDirtyTimer = null;
   let pollTimer = null;
-  let rtSocket = null;
-  let rtHeartbeat = null;
-  let rtReconnectTimer = null;
   let rtConnected = false;
-  let rtRef = 1;
   let lastSyncAt = 0;
   let lastRevision = 0;
   let lastErrorMsg = '';
@@ -72,13 +73,21 @@
   }
 
   function writeJson(key, obj) {
-    try {
-      localStorage.setItem(key, JSON.stringify(obj));
-    } catch (_) {}
+    try { localStorage.setItem(key, JSON.stringify(obj)); } catch (_) {}
   }
 
   function normalizeUrl(raw) {
     return String(raw || '').trim().replace(/\/+$/, '');
+  }
+
+  function fastHash(str) {
+    let h = 2166136261;
+    const s = String(str || '');
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(16) + ':' + s.length;
   }
 
   function getConfig() {
@@ -134,6 +143,7 @@
   function clearSession() {
     try { localStorage.removeItem(SESSION_KEY); } catch (_) {}
     try { localStorage.removeItem(REV_KEY); } catch (_) {}
+    try { localStorage.removeItem(HASH_KEY); } catch (_) {}
     lastRevision = 0;
     lastSyncAt = 0;
   }
@@ -142,11 +152,20 @@
     return localStorage.getItem(AUTO_KEY) !== '0';
   }
 
+  function isTopbarIconEnabled() {
+    return localStorage.getItem(TOPBAR_ICON_KEY) !== '0';
+  }
+
+  function setTopbarIconEnabled(val) {
+    try { localStorage.setItem(TOPBAR_ICON_KEY, val ? '1' : '0'); } catch (_) {}
+    updateUI();
+  }
+
   function formatTimeShort(ts) {
     if (!ts) return '';
     try {
       return new Date(ts).toLocaleString(undefined, {
-        month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit'
+        month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
       });
     } catch (_) {
       return new Date(ts).toLocaleTimeString();
@@ -203,8 +222,8 @@
         const msg = String((err && err.message) || '');
         if (/invalid|expired|revoked|not found|already_used/i.test(msg)) {
           clearSession();
-          disconnectRealtime();
           updateUI();
+          try { window.dispatchEvent(new Event('noctra:auth-changed')); } catch (_) {}
         }
         throw err;
       } finally {
@@ -261,10 +280,7 @@
     lastErrorMsg = '';
     lastInfoMsg = '';
     updateUI();
-    connectRealtime();
-    if (window.NoctraConnectJam && typeof window.NoctraConnectJam.syncAndroidBackgroundStandby === 'function') {
-      window.NoctraConnectJam.syncAndroidBackgroundStandby();
-    }
+    try { window.dispatchEvent(new Event('noctra:auth-changed')); } catch (_) {}
     await syncNow({ forcePush: false, forcePull: true, showToastSuccess: false });
     toast(txt('Signed in to NoctraCloud!', 'Вход в NoctraCloud выполнен!'), 'success');
     return sess;
@@ -285,10 +301,7 @@
       lastErrorMsg = '';
       lastInfoMsg = '';
       updateUI();
-      connectRealtime();
-      if (window.NoctraConnectJam && typeof window.NoctraConnectJam.syncAndroidBackgroundStandby === 'function') {
-        window.NoctraConnectJam.syncAndroidBackgroundStandby();
-      }
+      try { window.dispatchEvent(new Event('noctra:auth-changed')); } catch (_) {}
       await syncNow({ forcePush: true, forcePull: true, showToastSuccess: false });
       toast(txt('NoctraCloud account created & synced!', 'Аккаунт NoctraCloud создан и синхронизирован!'), 'success');
       return { session: sess, needsEmailConfirm: false };
@@ -306,21 +319,19 @@
 
   async function signOut() {
     const sess = getSession();
-    disconnectRealtime();
     if (sess && sess.access_token) {
       try { await sbAuthRequest('/logout', null, sess.access_token); } catch (_) {}
     }
     clearSession();
+    rtConnected = false;
     lastErrorMsg = '';
     lastInfoMsg = '';
-    if (window.NoctraConnectJam && typeof window.NoctraConnectJam.syncAndroidBackgroundStandby === 'function') {
-      window.NoctraConnectJam.syncAndroidBackgroundStandby();
-    }
     updateUI();
+    try { window.dispatchEvent(new Event('noctra:auth-changed')); } catch (_) {}
     toast(txt('Signed out of NoctraCloud', 'Вы вышли из NoctraCloud'), 'info');
   }
 
-  /* ── Lossless Two-Way Cloud Sync ───────────────────────────────────── */
+  /* ── Ultra-Low-Egress Lossless Two-Way Cloud Sync ──────────────────── */
   async function fetchRemoteState(userId) {
     const rows = await sbRest(`/noctra_user_state?user_id=eq.${encodeURIComponent(userId)}&select=user_id,device_id,payload,media_hash,revision,updated_at&limit=1`);
     return Array.isArray(rows) && rows.length ? rows[0] : null;
@@ -359,71 +370,90 @@
     try {
       const uid = sess.user.id;
       const meta = CS.getMeta();
-      let needPush = forcePush || (!pullOnly && CS.isDirty());
-      let remote = await fetchRemoteState(uid);
-      let remoteRev = remote ? Number(remote.revision) || 0 : 0;
       const savedRev = Number(localStorage.getItem(REV_KEY)) || 0;
+      let needPush = forcePush || (!pullOnly && CS.isDirty());
 
-      if (remote && remote.payload && typeof remote.payload === 'object' && (forcePush || forcePull || remoteRev !== savedRev || !savedRev)) {
-        const cloudMediaHash = String(remote.media_hash || (remote.payload.syncMeta && remote.payload.syncMeta.mediaHash) || '');
-        let mediaDoc = null;
-        if (cloudMediaHash && cloudMediaHash !== meta.lastDownloadedMediaHash && cloudMediaHash !== meta.lastUploadedMediaHash) {
-          try {
-            const mediaRow = await fetchRemoteMedia(uid);
-            if (mediaRow && mediaRow.payload && typeof mediaRow.payload === 'object') {
-              mediaDoc = mediaRow.payload;
-            }
-          } catch (_) {}
-        }
+      const remoteMeta = await fetchRemoteStateMeta(uid);
+      const remoteRev = remoteMeta ? Number(remoteMeta.revision) || 0 : 0;
+      const remoteHasNewer = Boolean(remoteMeta && (remoteRev !== savedRev || !savedRev));
+      const shouldDownloadRemote = Boolean(remoteMeta && (forcePull || remoteHasNewer));
 
-        const mergeRes = CS.mergeCloudIntoLocal(remote.payload, mediaDoc);
-        if (mergeRes.localChanged) {
-          CS.notifyAppReloaded();
+      if (shouldDownloadRemote) {
+        const remote = await fetchRemoteState(uid);
+        if (remote && remote.payload && typeof remote.payload === 'object') {
+          const cloudMediaHash = String(remote.media_hash || (remote.payload.syncMeta && remote.payload.syncMeta.mediaHash) || '');
+          let mediaDoc = null;
+          if (cloudMediaHash && cloudMediaHash !== meta.lastDownloadedMediaHash && cloudMediaHash !== meta.lastUploadedMediaHash) {
+            try {
+              const mediaRow = await fetchRemoteMedia(uid);
+              if (mediaRow && mediaRow.payload && typeof mediaRow.payload === 'object') {
+                mediaDoc = mediaRow.payload;
+              }
+            } catch (_) {}
+          }
+
+          const mergeRes = CS.mergeCloudIntoLocal(remote.payload, mediaDoc);
+          if (mergeRes.localChanged) {
+            CS.notifyAppReloaded();
+          }
+          if (mergeRes.cloudNeedsPush && !pullOnly) {
+            needPush = true;
+          }
+          lastRevision = Number(remote.revision) || remoteRev;
+          try { localStorage.setItem(REV_KEY, String(lastRevision)); } catch (_) {}
         }
-        if (mergeRes.cloudNeedsPush && !pullOnly) {
-          needPush = true;
-        }
-        lastRevision = remoteRev;
-        try { localStorage.setItem(REV_KEY, String(remoteRev)); } catch (_) {}
-      } else if (!remote && !pullOnly) {
+      } else if (!remoteMeta && !pullOnly) {
         needPush = true;
       }
 
       if (needPush && !pullOnly) {
         const pkgs = CS.buildSyncPackages({ includeMedia: true });
-        if (pkgs.mediaPayload && pkgs.mediaHash) {
-          await sbRest('/noctra_user_media?on_conflict=user_id', {
+        const payloadHash = fastHash(JSON.stringify(pkgs.accountPayload.localStorage || {}));
+        const prevHash = localStorage.getItem(HASH_KEY) || '';
+
+        if (!forcePush && !pkgs.mediaPayload && payloadHash === prevHash && remoteMeta) {
+          CS.markSynced({ modifiedTime: remoteMeta.updated_at || '' });
+        } else {
+          if (pkgs.mediaPayload && pkgs.mediaHash) {
+            await sbRest('/noctra_user_media?on_conflict=user_id', {
+              method: 'POST',
+              headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+              body: {
+                user_id: uid,
+                media_hash: pkgs.mediaHash,
+                payload: pkgs.mediaPayload
+              }
+            });
+          }
+
+          const upserted = await sbRest('/noctra_user_state?on_conflict=user_id&select=revision,updated_at', {
             method: 'POST',
-            headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+            headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
             body: {
               user_id: uid,
-              media_hash: pkgs.mediaHash,
-              payload: pkgs.mediaPayload
+              device_id: CS.getDeviceId(),
+              payload: pkgs.accountPayload,
+              media_hash: pkgs.mediaHash || ''
             }
           });
-        }
-
-        const upserted = await sbRest('/noctra_user_state?on_conflict=user_id', {
-          method: 'POST',
-          headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
-          body: {
-            user_id: uid,
-            device_id: CS.getDeviceId(),
-            payload: pkgs.accountPayload,
-            media_hash: pkgs.mediaHash || ''
+          const newRow = Array.isArray(upserted) && upserted[0] ? upserted[0] : null;
+          if (newRow && newRow.revision) {
+            lastRevision = Number(newRow.revision) || (lastRevision + 1);
+            try { localStorage.setItem(REV_KEY, String(lastRevision)); } catch (_) {}
           }
-        });
-        const newRow = Array.isArray(upserted) && upserted[0] ? upserted[0] : null;
-        if (newRow && newRow.revision) {
-          lastRevision = Number(newRow.revision) || (lastRevision + 1);
-          try { localStorage.setItem(REV_KEY, String(lastRevision)); } catch (_) {}
+          try { localStorage.setItem(HASH_KEY, payloadHash); } catch (_) {}
+          CS.markSynced({
+            modifiedTime: (newRow && newRow.updated_at) || new Date().toISOString(),
+            mediaHash: pkgs.mediaPayload ? pkgs.mediaHash : ''
+          });
+          try {
+            window.dispatchEvent(new CustomEvent('noctra:state-pushed', {
+              detail: { revision: lastRevision, deviceId: CS.getDeviceId() }
+            }));
+          } catch (_) {}
         }
-        CS.markSynced({
-          modifiedTime: (newRow && newRow.updated_at) || new Date().toISOString(),
-          mediaHash: pkgs.mediaPayload ? pkgs.mediaHash : ''
-        });
-      } else if (remote) {
-        CS.markSynced({ modifiedTime: remote.updated_at || '' });
+      } else if (remoteMeta) {
+        CS.markSynced({ modifiedTime: remoteMeta.updated_at || '' });
       }
 
       lastSyncAt = Date.now();
@@ -461,18 +491,31 @@
     } catch (_) {}
   }
 
-  function schedulePush() {
+  function schedulePush(priority = 'high') {
     if (!isAutoOn() || !getSession()) return;
-    clearTimeout(dirtyTimer);
-    dirtyTimer = setTimeout(() => {
-      if (isAutoOn() && getSession()) {
-        syncNow({ forcePush: false, showToastSuccess: false });
-      }
-    }, PUSH_DEBOUNCE_MS);
+    if (priority === 'high') {
+      clearTimeout(highDirtyTimer);
+      clearTimeout(lowDirtyTimer);
+      highDirtyTimer = setTimeout(() => {
+        if (isAutoOn() && getSession()) {
+          syncNow({ forcePush: false, showToastSuccess: false });
+        }
+      }, HIGH_PUSH_DEBOUNCE_MS);
+    } else if (!highDirtyTimer && !lowDirtyTimer) {
+      lowDirtyTimer = setTimeout(() => {
+        lowDirtyTimer = null;
+        if (isAutoOn() && getSession()) {
+          syncNow({ forcePush: false, showToastSuccess: false });
+        }
+      }, LOW_PUSH_DEBOUNCE_MS);
+    }
   }
 
   async function flushNow() {
-    clearTimeout(dirtyTimer);
+    clearTimeout(highDirtyTimer);
+    clearTimeout(lowDirtyTimer);
+    highDirtyTimer = null;
+    lowDirtyTimer = null;
     if (!getSession() || !isAutoOn()) return;
     const CS = window.NoctraCloudSync;
     if (CS && CS.isDirty()) {
@@ -480,136 +523,49 @@
     }
   }
 
-  /* ── Realtime WebSocket (Instant Cross-Device Live Updates) ────────── */
-  function disconnectRealtime() {
-    rtConnected = false;
-    clearTimeout(rtReconnectTimer);
-    clearInterval(rtHeartbeat);
-    rtReconnectTimer = null;
-    rtHeartbeat = null;
-    if (rtSocket) {
-      try { rtSocket.onclose = null; rtSocket.close(); } catch (_) {}
-      rtSocket = null;
-    }
-  }
+  /* ── Transparent Pulsing Green NoctraCloud Emblem at the VERY BOTTOM of Mobile Sidebar ── */
+  function updateSidebarCloudEmblem(signedIn, syncing, live) {
+    // Always remove legacy text pill ("NoctraClou")
+    document.getElementById('noctra-sidebar-sync-pill')?.remove();
 
-  async function connectRealtime() {
-    disconnectRealtime();
-    if (!isAutoOn()) return;
-    const cfg = getConfig();
-    const sess = await ensureFreshSession().catch(() => null);
-    if (!cfg.url || !cfg.anonKey || !sess) return;
+    const sidebar = document.getElementById('sidebar') || document.querySelector('.sidebar');
+    if (!sidebar) return;
 
-    const wsBase = cfg.url.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
-    const wsUrl = `${wsBase}/realtime/v1/websocket?apikey=${encodeURIComponent(cfg.anonKey)}&vsn=1.0.0`;
-    const topic = `realtime:public:noctra_user_state`;
-
-    try {
-      const ws = new WebSocket(wsUrl);
-      rtSocket = ws;
-
-      ws.onopen = () => {
-        if (rtSocket !== ws) return;
-        const joinMsg = {
-          topic,
-          event: 'phx_join',
-          payload: {
-            config: {
-              postgres_changes: [{
-                event: '*',
-                schema: 'public',
-                table: 'noctra_user_state',
-                filter: `user_id=eq.${sess.user.id}`
-              }]
-            },
-            access_token: sess.access_token
-          },
-          ref: String(rtRef++)
-        };
-        try { ws.send(JSON.stringify(joinMsg)); } catch (_) {}
-
-        rtHeartbeat = setInterval(() => {
-          if (ws.readyState === WebSocket.OPEN) {
-            try {
-              ws.send(JSON.stringify({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(rtRef++) }));
-            } catch (_) {}
-          }
-        }, 22000);
-      };
-
-      ws.onmessage = (ev) => {
-        try {
-          const msg = JSON.parse(ev.data);
-          if (msg.event === 'phx_reply' && msg.topic === topic && msg.payload && msg.payload.status === 'ok') {
-            rtConnected = true;
-            updateUI();
-            return;
-          }
-          if (msg.event === 'postgres_changes') {
-            const rec = msg.payload && msg.payload.data && msg.payload.data.record;
-            const CS = window.NoctraCloudSync;
-            if (rec && CS && rec.device_id !== CS.getDeviceId()) {
-              syncNow({ pullOnly: false, forcePull: true, showToastSuccess: false });
-            }
-          }
-        } catch (_) {}
-      };
-
-      ws.onerror = () => {
-        rtConnected = false;
-        updateUI();
-      };
-
-      ws.onclose = () => {
-        rtConnected = false;
-        clearInterval(rtHeartbeat);
-        updateUI();
-        if (getSession() && isAutoOn()) {
-          rtReconnectTimer = setTimeout(connectRealtime, 8000);
-        }
-      };
-    } catch (_) {
-      rtConnected = false;
-    }
-  }
-
-  /* ── Green Active-Sync Indicator in Sidebar ────────────────────────── */
-  function updateSidebarSyncIndicator(signedIn, syncing, live) {
-    const navSettings = document.getElementById('nav-settings');
-    if (!navSettings || !navSettings.parentElement) return;
-
-    let pill = document.getElementById('noctra-sidebar-sync-pill');
-    if (!pill) {
-      pill = document.createElement('button');
-      pill.type = 'button';
-      pill.id = 'noctra-sidebar-sync-pill';
-      pill.className = 'noctra-sidebar-sync-pill hidden';
-      pill.innerHTML = `
-        <span class="nss-dot"></span>
-        <span class="nss-label" data-no-i18n>NoctraCloud</span>
+    let btn = document.getElementById('btn-mobile-sidebar-noctracloud');
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'btn-mobile-sidebar-noctracloud';
+      btn.className = 'top-noctracloud-btn mobile-sidebar-nc-btn hidden';
+      btn.setAttribute('aria-label', 'NoctraCloud');
+      btn.innerHTML = `
+        <span class="top-nc-glow" aria-hidden="true"></span>
+        <span class="top-nc-mark" aria-hidden="true"></span>
       `;
-      pill.addEventListener('click', () => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
         if (getSession()) {
           syncNow({ forcePush: true, forcePull: true, showToastSuccess: true });
-        } else {
-          navSettings.click();
         }
       });
-      navSettings.parentElement.insertBefore(pill, navSettings);
+      sidebar.appendChild(btn);
+    } else if (sidebar.lastElementChild !== btn) {
+      sidebar.appendChild(btn);
     }
 
-    const active = Boolean(signedIn && isAutoOn());
-    pill.classList.toggle('hidden', !active);
-    pill.classList.toggle('is-syncing', Boolean(syncing));
-    pill.classList.toggle('is-live', Boolean(live));
+    const visible = Boolean(signedIn && isTopbarIconEnabled());
+    btn.classList.toggle('hidden', !visible);
+    btn.classList.toggle('is-syncing', Boolean(syncing));
+    btn.classList.toggle('is-live', Boolean(live || signedIn));
     const sess = getSession();
     const email = (sess && sess.user && sess.user.email) ? ` (${sess.user.email})` : '';
-    pill.title = syncing
+    btn.title = syncing
       ? txt(`NoctraCloud: syncing…${email}`, `NoctraCloud: синхронизация…${email}`)
-      : txt(`NoctraCloud active${email} • Click to sync now`, `NoctraCloud: синхронизация активна${email} • Нажмите для синхронизации`);
+      : txt(`NoctraCloud active${email} • Tap to sync`, `NoctraCloud активен${email} • Нажмите для синхронизации`);
   }
 
-  /* ── Android Dynamic Card Mount (with Noctra Emblem!) ──────────────── */
+  /* ── Android Dynamic Card Mount (with Emerald-Green Noctra Emblem + Visibility Toggle) ── */
   function ensureCardMounted() {
     const existing = document.getElementById('card-supabase');
     if (existing) return existing;
@@ -622,14 +578,7 @@
     card.innerHTML = `
       <div class="setting-item-top" style="align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
         <div style="display:flex;align-items:center;gap:11px;min-width:0;flex:1;">
-          <span class="nc-brand-emblem" aria-hidden="true">
-            <img src="assets/icon.png" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='block';">
-            <svg style="display:none;" width="22" height="22" viewBox="0 0 24 24" fill="none">
-              <circle cx="12" cy="12" r="9.5" stroke="#c4b5fd" stroke-width="1.8"/>
-              <circle cx="12" cy="12" r="3.2" fill="#e879f9"/>
-              <path d="M12 2.5A9.5 9.5 0 0 1 21.5 12" stroke="#e879f9" stroke-width="2" stroke-linecap="round"/>
-            </svg>
-          </span>
+          <span class="nc-brand-emblem" aria-hidden="true"><span class="nc-brand-emblem-mark"></span></span>
           <div style="display:flex;flex-direction:column;gap:2px;min-width:0;">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <span class="setting-name" data-no-i18n>NoctraCloud</span>
@@ -678,9 +627,16 @@
         <div class="sb-auto-row">
           <div>
             <div class="sb-auto-title" data-no-i18n>${txt('Instant sync', 'Мгновенная синхронизация')}</div>
-            <div class="sb-auto-sub" data-no-i18n>${txt('Real-time sync across PC and phone via NoctraCloud', 'Мгновенная синхронизация избранного, плейлистов и стриков')}</div>
+            <div class="sb-auto-sub" data-no-i18n>${txt('Low-traffic two-way sync across PC and phone', 'Экономная синхронизация избранного, плейлистов и стриков')}</div>
           </div>
           <button type="button" class="effect-switch-btn active" id="btn-supabase-auto"><span class="thumb"></span></button>
+        </div>
+        <div class="sb-auto-row">
+          <div>
+            <div class="sb-auto-title" data-no-i18n>${txt('Show NoctraCloud icon in menu', 'Значок NoctraCloud в боковом меню')}</div>
+            <div class="sb-auto-sub" data-no-i18n>${txt('Green pulsing emblem at the bottom of the side rail', 'Зелёный пульсирующий значок внизу бокового меню')}</div>
+          </div>
+          <button type="button" class="effect-switch-btn active" id="btn-noctracloud-topbar-toggle"><span class="thumb"></span></button>
         </div>
       </div>
       <div class="sb-feedback hidden" id="supabase-feedback"></div>`;
@@ -692,7 +648,7 @@
   function updateUI() {
     const sess = getSession();
     const signedIn = Boolean(sess);
-    updateSidebarSyncIndicator(signedIn, busy || syncInFlight, rtConnected);
+    updateSidebarCloudEmblem(signedIn, busy || syncInFlight, rtConnected);
 
     const card = document.getElementById('card-supabase');
     if (!card) return;
@@ -717,6 +673,7 @@
     const tabUp = document.getElementById('btn-sb-tab-signup');
     const submitBtn = document.getElementById('btn-supabase-submit');
     const autoBtn = document.getElementById('btn-supabase-auto');
+    const topIconBtn = document.getElementById('btn-noctracloud-topbar-toggle');
     const syncBtn = document.getElementById('btn-supabase-sync');
     const logoutBtn = document.getElementById('btn-supabase-logout');
 
@@ -743,12 +700,12 @@
       } else if (configured) {
         statusEl.textContent = txt(
           'Sign in or create a NoctraCloud account — syncs instantly across PC & phone',
-          'Войдите или создайте аккаунт NoctraCloud — мгновенная синхронизация ПК и телефона'
+          'Войдите или создайте аккаунт NoctraCloud — синхронизация ПК и телефона'
         );
       } else {
         statusEl.textContent = txt(
           'Connect NoctraCloud for instant real-time sync across devices',
-          'Подключите NoctraCloud для мгновенной синхронизации между устройствами'
+          'Подключите NoctraCloud для синхронизации между устройствами'
         );
       }
     }
@@ -759,7 +716,7 @@
 
     if (userEmailEl && signedIn) userEmailEl.textContent = sess.user.email || sess.user.id;
     if (livePill) {
-      livePill.classList.toggle('is-live', signedIn && rtConnected);
+      livePill.classList.toggle('is-live', signedIn && (rtConnected || isAutoOn()));
       livePill.textContent = rtConnected
         ? txt('LIVE • NoctraCloud', 'LIVE • В сети')
         : txt('NoctraCloud Active', 'Облако активно');
@@ -787,6 +744,9 @@
       autoBtn.classList.toggle('active', signedIn && isAutoOn());
       autoBtn.disabled = !signedIn;
     }
+    if (topIconBtn) {
+      topIconBtn.classList.toggle('active', isTopbarIconEnabled());
+    }
 
     if (msgEl) {
       if (lastErrorMsg) {
@@ -803,7 +763,7 @@
   }
 
   function bindUI() {
-    const card = ensureCardMounted();
+    const card = ensureCardMounted() || document.getElementById('card-supabase');
     updateUI();
     if (!card || card._sbBound) return;
     card._sbBound = true;
@@ -846,7 +806,6 @@
         const k = document.getElementById('supabase-input-key')?.value || '';
         if (u.trim() && k.trim()) saveConfig(u, k);
       }
-
       const email = document.getElementById('supabase-input-email')?.value || '';
       const pass = document.getElementById('supabase-input-pass')?.value || '';
       busy = true;
@@ -886,13 +845,15 @@
       try { localStorage.setItem(AUTO_KEY, next ? '1' : '0'); } catch (_) {}
       updateUI();
       if (next) {
-        connectRealtime();
-        syncNow({ forcePush: false, forcePull: true, showToastSuccess: false });
+        syncNow({ forcePush: false, forcePull: false, showToastSuccess: false });
         toast(txt('Instant NoctraCloud sync enabled', 'Мгновенная синхронизация NoctraCloud включена'), 'success');
       } else {
-        disconnectRealtime();
         toast(txt('NoctraCloud auto-sync paused', 'Автосинхронизация NoctraCloud приостановлена'), 'info');
       }
+    });
+
+    document.getElementById('btn-noctracloud-topbar-toggle')?.addEventListener('click', () => {
+      setTopbarIconEnabled(!isTopbarIconEnabled());
     });
 
     updateUI();
@@ -911,26 +872,38 @@
 
     bindUI();
     window.addEventListener('muriel:ready', () => bindUI(), { once: true });
+    setTimeout(bindUI, 1200);
+    try { window.dispatchEvent(new Event('noctra:auth-changed')); } catch (_) {}
 
     if (window.NoctraCloudSync && typeof window.NoctraCloudSync.onDirty === 'function') {
-      window.NoctraCloudSync.onDirty(() => schedulePush());
+      window.NoctraCloudSync.onDirty((_key, pri) => schedulePush(pri || 'high'));
     }
 
-    if (getSession() && hasConfig()) {
-      if (isAutoOn()) {
-        setTimeout(() => {
-          syncNow({ forcePush: false, forcePull: true, showToastSuccess: false });
-          connectRealtime();
-        }, 250);
+    window.addEventListener('noctra:remote-state-ping', () => {
+      if (getSession() && isAutoOn()) {
+        syncNow({ forcePush: false, forcePull: true, showToastSuccess: false });
       }
+    });
+    window.addEventListener('noctra:connect-status', (ev) => {
+      rtConnected = Boolean(ev && ev.detail && ev.detail.connected);
+      updateUI();
+    });
+
+    if (getSession() && hasConfig() && isAutoOn()) {
+      setTimeout(() => {
+        syncNow({ forcePush: false, forcePull: false, showToastSuccess: false });
+      }, 600);
     }
 
     pollTimer = setInterval(checkRemoteUpdatesLight, POLL_INTERVAL_MS);
     window.addEventListener('online', () => {
-      if (getSession() && isAutoOn()) {
-        syncNow({ forcePush: false, forcePull: true, showToastSuccess: false });
-        connectRealtime();
-      }
+      if (getSession() && isAutoOn()) checkRemoteUpdatesLight();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) flushNow();
+    });
+    window.addEventListener('beforeunload', () => {
+      flushNow();
     });
   }
 
@@ -946,6 +919,8 @@
     syncNow,
     flushNow,
     updateUI,
+    isTopbarIconEnabled,
+    setTopbarIconEnabled,
     isLive: () => Boolean(getSession() && isAutoOn())
   };
 

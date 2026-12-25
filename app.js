@@ -3892,6 +3892,25 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   async function playTrack(track, queueList = null, startIndex = -1, context = null) {
     if (!track || !el.nativeAudio) return;
+    if (!state._ncjLocalBypass && window.NoctraConnectJam && typeof window.NoctraConnectJam.isControllingRemote === 'function' && window.NoctraConnectJam.isControllingRemote()) {
+      window.NoctraConnectJam.playTrackRemote(track, queueList || state.queue, startIndex);
+      return;
+    }
+    try {
+      if (window.NoctraXP && typeof window.NoctraXP.recordEvent === 'function') {
+        const qCtx = state.myWaveActive ? 'wave' : (context || state.currentView || '');
+        window.NoctraXP.recordEvent('track_start', {
+          id: track.id || track.title || '',
+          title: track.title || '',
+          artist: track.artist || '',
+          album: track.album || track.albumName || '',
+          context: qCtx
+        });
+        if (state.myWaveActive || /wave|mix|radio/i.test(String(qCtx))) {
+          window.NoctraXP.recordEvent('wave_mix', track.id || track.title || '');
+        }
+      }
+    } catch (_) {}
     resetLevelWatcher();
     vizPrev = null;
     if (state.currentTrack && state.currentTrack.id !== track.id && !navigatingBack) pushPlayHistory(state.currentTrack);
@@ -6489,6 +6508,19 @@ document.addEventListener('DOMContentLoaded', async () => {
   function playNextSong() {
     if (state.queue.length === 0) return;
 
+    if (!state._isNaturalEnding) {
+      try { if (window.NoctraXP && typeof window.NoctraXP.recordEvent === 'function') window.NoctraXP.recordEvent('manual_skip'); } catch (_) {}
+    }
+
+    // Tier 1 Priority ("Главная очередь"): manually queued tracks ALWAYS play first, even in Shuffle!
+    const immediateNext = state.queue[state.queueIndex + 1];
+    if (immediateNext && immediateNext._queueTier === 'manual') {
+      state.queueIndex = state.queueIndex + 1;
+      recordPlayedIndex(state.queueIndex);
+      playTrack(state.queue[state.queueIndex]);
+      return;
+    }
+
     if (!state._isNaturalEnding && state.myWaveActive && state.currentTrack) {
       const cur = (el.nativeAudio && typeof el.nativeAudio.currentTime === 'number') ? el.nativeAudio.currentTime : 0;
       if (cur < 12 && typeof recordWaveSkip === 'function') {
@@ -8600,24 +8632,34 @@ document.addEventListener('DOMContentLoaded', async () => {
     const items = [
       { label: 'Play', run: () => row.click() },
       { label: 'Play next', run: () => {
-        if (!state.queue.length || state.queueIndex < 0) { playTrack(track); return; }
-        state.queue = state.queue.filter((t, i) => i <= state.queueIndex || !isSameTrack(t, track));
-        state.queue.splice(state.queueIndex + 1, 0, track);
-        // the filter made a new queue array; keep shuffle's "already heard" list instead of starting over
+        const cloned = Object.assign({}, track);
+        delete cloned._isAutoplay;
+        cloned._queueTier = 'manual';
+        if (!state.queue.length || state.queueIndex < 0) { delete cloned._queueTier; playTrack(cloned); return; }
+        state.queue = state.queue.filter((t, i) => i <= state.queueIndex || !isSameTrack(t, cloned));
+        state.queue.splice(state.queueIndex + 1, 0, cloned);
         if (shuffleBag.queue) shuffleBag.queue = state.queue;
-        shuffleBag.next.push(track);
+        shuffleBag.next.push(cloned);
+        try { if (window.NoctraXP && typeof window.NoctraXP.recordEvent === 'function') window.NoctraXP.recordEvent('curate', 1); } catch (_) {}
         updateQueueBadge();
+        if (state.currentView === 'queue') renderQueueView();
         showToast(Tm('Playing next'), 'success');
       } },
       { label: 'Add to queue', run: () => {
-        // only songs still to come count: one that already played is queued again
         const upcoming = state.queue.findIndex((t, i) => i > state.queueIndex && isSameTrack(t, track));
         if (upcoming >= 0 || (state.queue[state.queueIndex] && isSameTrack(state.queue[state.queueIndex], track))) {
           showToast(Tm('Already in the queue'), 'info');
           return;
         }
-        state.queue.push(track);
+        const cloned = Object.assign({}, track);
+        delete cloned._isAutoplay;
+        cloned._queueTier = 'manual';
+        let insertAt = Math.max(0, state.queueIndex + 1);
+        while (insertAt < state.queue.length && state.queue[insertAt] && state.queue[insertAt]._queueTier === 'manual') insertAt++;
+        state.queue.splice(insertAt, 0, cloned);
+        try { if (window.NoctraXP && typeof window.NoctraXP.recordEvent === 'function') window.NoctraXP.recordEvent('curate', 1); } catch (_) {}
         updateQueueBadge();
+        if (state.currentView === 'queue') renderQueueView();
         showToast(Tm('Added to queue'), 'success');
       } },
       ...(songRadioEnabled() ? [{ label: 'Start radio', run: () => startSongRadio([track]) }] : []),
@@ -9462,9 +9504,84 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function renderQueueView() {
     if (!el.queueTracksList) return;
-    renderTracks(el.queueTracksList, state.queue, 'queue');
-    el.queueTracksList._renderedQueue = state.queue;
-    el.queueTracksList._renderedLen = state.queue.length;
+    const lang = (localStorage.getItem('muriel_ui_lang') || localStorage.getItem('riff_ui_lang') || 'ru').toLowerCase();
+    const qTxt = (en, ru) => (lang.startsWith('ru') ? ru : en);
+    const list = el.queueTracksList;
+    const q = Array.isArray(state.queue) ? state.queue : [];
+    const start = Math.max(0, state.queueIndex + 1);
+    const manual = [], auto = [], generated = [];
+    for (let i = start; i < q.length; i++) {
+      const tr = q[i];
+      if (!tr) continue;
+      if (tr._queueTier === 'manual') manual.push({ tr, idx: i });
+      else if (tr._isAutoplay === true || tr._queueTier === 'generated') generated.push({ tr, idx: i });
+      else auto.push({ tr, idx: i });
+    }
+    if (!state.currentTrack && q.length === 0) {
+      renderTracks(list, [], 'queue');
+      list._renderedQueue = state.queue;
+      list._renderedLen = 0;
+      return;
+    }
+    list.innerHTML = '';
+    const mkHead = (title, sub, count, clearFn) => {
+      const h = document.createElement('div');
+      h.className = 'noctra-q-section-head';
+      h.innerHTML = `<div class="noctra-q-section-left"><span class="noctra-q-section-title">${escapeHtml(title)}</span>${count !== null ? `<span class="noctra-q-section-badge">${count}</span>` : ''}${sub ? `<span class="noctra-q-section-sub">${escapeHtml(sub)}</span>` : ''}</div>`;
+      if (clearFn) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'noctra-q-clear-btn';
+        b.textContent = qTxt('Clear', 'Очистить');
+        b.addEventListener('click', clearFn);
+        h.appendChild(b);
+      }
+      list.appendChild(h);
+    };
+    const mkTier = (items, emptyText) => {
+      if (!items.length) {
+        const e = document.createElement('div');
+        e.className = 'noctra-q-empty-tier';
+        e.textContent = emptyText;
+        list.appendChild(e);
+        return;
+      }
+      const box = document.createElement('div');
+      list.appendChild(box);
+      renderTracks(box, items.map(x => x.tr), 'queue');
+    };
+    if (state.currentTrack) {
+      mkHead(qTxt('Now Playing', 'Сейчас играет'), '', null);
+      mkTier([{ tr: state.currentTrack, idx: state.queueIndex }], '');
+    }
+    mkHead(
+      qTxt('Main Queue', 'Главная очередь'),
+      qTxt('Added manually — plays first', 'Добавлено вручную — играет первым'),
+      manual.length,
+      manual.length ? () => {
+        state.queue = state.queue.filter((t, i) => i <= state.queueIndex || !t || t._queueTier !== 'manual');
+        updateQueueBadge();
+        renderQueueView();
+      } : null
+    );
+    mkTier(manual, qTxt('Manually added tracks play first', 'Добавленные вручную треки сыграют первыми'));
+
+    mkHead(
+      qTxt('Automatic Queue', 'Автоматическая очередь'),
+      qTxt('Next from current playlist / album', 'Далее из текущего списка / альбома'),
+      auto.length
+    );
+    mkTier(auto.slice(0, 60), qTxt('End of current list', 'Треки из текущего списка закончились'));
+
+    mkHead(
+      qTxt('Generated Queue', 'Сгенерированная очередь'),
+      qTxt('Smart continuation when queues end', 'Алгоритмы подхватят после окончания очереди'),
+      generated.length
+    );
+    mkTier(generated.slice(0, 30), qTxt('Generated recommendations appear automatically', 'Алгоритмы подберут треки автоматически'));
+
+    list._renderedQueue = state.queue;
+    list._renderedLen = state.queue.length;
   }
 
   function updateLocalBadge() {
@@ -22252,7 +22369,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (!track) return;
       const q = Array.isArray(queue) && queue.length ? queue : [track];
       const idx = Number.isInteger(queueIndex) && queueIndex >= 0 && queueIndex < q.length ? queueIndex : 0;
-      playTrack(q[idx] || track, q, idx);
+      state._ncjLocalBypass = true;
+      try {
+        playTrack(q[idx] || track, q, idx);
+      } finally {
+        state._ncjLocalBypass = false;
+      }
       const audio = el.nativeAudio;
       if (audio) {
         const applyPos = () => {
@@ -22264,6 +22386,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (audio.readyState >= 1) setTimeout(applyPos, 250);
         else audio.addEventListener('loadedmetadata', applyPos, { once: true });
       }
+    },
+    syncRemoteMirror: (remoteDev) => {
+      if (!remoteDev) return;
+      try {
+        if (remoteDev.track) {
+          state.currentTrack = remoteDev.track;
+          if (typeof updateNowPlayingUI === 'function') updateNowPlayingUI(remoteDev.track);
+          try { window.dispatchEvent(new CustomEvent('muriel:track', { detail: remoteDev.track })); } catch (_) {}
+        }
+        state.isPlaying = Boolean(remoteDev.isPlaying);
+        if (typeof updatePlayPauseButton === 'function') updatePlayPauseButton(state.isPlaying, false);
+      } catch (_) {}
     },
     pauseLocal: () => { try { if (state.isPlaying || (el.nativeAudio && !el.nativeAudio.paused)) pauseSmooth(); } catch (_) {} },
     playLocal: () => { try { playSmooth(); } catch (_) {} },

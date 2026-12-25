@@ -5016,3 +5016,80 @@ html.is-mobile #setting-liquid-glass-physics .nu-stepper {
   -webkit-backdrop-filter: blur(8px);
   pointer-events: none;
 }
+
+/* 10. Final Android Polish (Screenshots 2, 6, 7) */
+/* Screenshot 2: Never clip .platform-pill-switch shadow into a sharp rectangle! */
+html.is-mobile .platform-switch-container {
+  overflow: visible !important;
+  max-width: none !important;
+}
+html.is-mobile .top-nav {
+  overflow: visible !important;
+}
+html.is-mobile body.theme-light.liquid-glass .platform-pill-switch {
+  background-color: rgba(255, 255, 255, 0.68) !important;
+  box-shadow:
+    0 6px 18px -4px rgba(15, 23, 42, 0.14),
+    0 2px 6px rgba(15, 23, 42, 0.06),
+    inset 0 1px 1px rgba(255, 255, 255, 0.92),
+    inset 0 -1px 1px rgba(15, 23, 42, 0.06) !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+}
+html.is-mobile body.liquid-glass .platform-pill-switch {
+  box-shadow:
+    0 8px 22px -6px rgba(0, 0, 0, 0.42),
+    inset 0 1px 1px rgba(255, 255, 255, 0.34),
+    inset 0 -1px 1px rgba(var(--lg-accent-rgb, 168, 85, 247), 0.28) !important;
+}
+
+/* Screenshot 6: Transparent glowing green NoctraCloud emblem at VERY BOTTOM of mobile side rail */
+html.is-mobile #noctra-sidebar-sync-pill,
+html.is-mobile .noctra-sidebar-sync-pill {
+  display: none !important;
+}
+html.is-mobile.mobile-side-nav .sidebar .mobile-sidebar-nc-btn {
+  order: 999 !important;
+  margin-top: 6px !important;
+  margin-bottom: 2px !important;
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
+  min-height: 40px !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  border: none !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex-shrink: 0 !important;
+  position: relative !important;
+}
+html.is-mobile.mobile-side-nav .sidebar .mobile-sidebar-nc-btn.hidden,
+html.is-mobile:not(.mobile-side-nav) .mobile-sidebar-nc-btn {
+  display: none !important;
+}
+
+/* Screenshot 7: Keep Favorites / Albums / Artists sort dropdown strictly inside mobile viewport */
+html.is-mobile .sort-dropdown {
+  position: relative !important;
+}
+html.is-mobile #favorites-sort-dropdown .m3-dropdown-menu,
+html.is-mobile #albums-sort-dropdown .m3-dropdown-menu,
+html.is-mobile #artists-sort-dropdown .m3-dropdown-menu,
+html.is-mobile .sort-dropdown .m3-dropdown-menu {
+  position: absolute !important;
+  top: calc(100% + 6px) !important;
+  left: 0 !important;
+  right: auto !important;
+  min-width: 224px !important;
+  width: max-content !important;
+  max-width: calc(100vw - 32px) !important;
+  border-radius: 18px !important;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.56) !important;
+  z-index: 400 !important;
+}
+html.is-mobile .sort-dropdown .m3-dropdown-option {
+  white-space: normal !important;
+  line-height: 1.28 !important;
+  padding: 10px 14px !important;
+}

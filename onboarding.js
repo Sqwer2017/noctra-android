@@ -68,6 +68,10 @@
       });
       document.body.appendChild(el);
     }
+    // Always ensure #nob-backdrop is the last child of <body> so it floats above Settings & all modals!
+    if (el.parentElement !== document.body || document.body.lastElementChild !== el) {
+      document.body.appendChild(el);
+    }
     return el;
   }
 

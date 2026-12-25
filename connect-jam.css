@@ -82,18 +82,18 @@
   50% { opacity: 0.45; transform: scale(0.78); }
 }
 
-/* Backdrop & Floating Popover (Desktop) */
+/* Backdrop & Floating Popover (Desktop — zero background blur, bottom edge aligned with Home panel!) */
 .ncj-drawer-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 9980;
-  background: rgba(6, 5, 12, 0.36);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
+  z-index: 2147482000;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   display: flex;
   align-items: flex-end;
   justify-content: flex-end;
-  padding: 20px 22px 96px 20px;
+  padding: 20px 18px var(--playbar-space, 130px) 20px;
 }
 .ncj-drawer-backdrop.hidden {
   display: none !important;
@@ -101,7 +101,7 @@
 
 .ncj-drawer {
   width: min(416px, calc(100vw - 32px));
-  max-height: min(710px, calc(100vh - 124px));
+  max-height: min(670px, calc(100vh - var(--playbar-space, 130px) - 72px));
   display: flex;
   flex-direction: column;
   border-radius: 24px;
@@ -226,9 +226,17 @@
 .ncj-body {
   padding: 8px 18px 18px;
   overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   gap: 13px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.ncj-body::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
 }
 
 /* Active Device Hero Card (PC: Emerald-Teal glow + Pencil; Mobile: Equalizer + Volume slider) */
@@ -299,6 +307,7 @@
 .ncj-hero-titles {
   min-width: 0;
   flex: 1;
+  overflow: visible;
 }
 .ncj-hero-name {
   font-size: 15px;
@@ -312,20 +321,27 @@
   font-size: 12px;
   font-weight: 600;
   color: #4fd1c5;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   margin-top: 2px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
+  min-width: 0;
+  overflow: visible;
+}
+.ncj-hero-sub > span:not(.ncj-green-dot) {
+  min-width: 0;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ncj-green-dot {
   width: 7px;
   height: 7px;
+  margin-left: 2px;
   border-radius: 50%;
   background: #34d399;
-  box-shadow: 0 0 8px #34d399;
+  box-shadow: 0 0 6px 1px rgba(52, 211, 153, 0.72), 0 0 12px 2px rgba(52, 211, 153, 0.28);
   flex-shrink: 0;
 }
 
@@ -798,52 +814,375 @@
   pointer-events: none;
 }
 
-/* ── Mobile Bottom Sheet Variant (Reference Image 1) ───────────────────── */
-html.is-mobile .ncj-drawer-backdrop,
-@media (max-width: 720px) {
-  .ncj-drawer-backdrop {
-    align-items: flex-end;
-    justify-content: center;
-    padding: 0;
-    background: rgba(4, 3, 10, 0.62);
-  }
+/* Compact Audio Output Cards (PC & Bluetooth) — original card size, invisible scrollbars */
+.ncj-audio-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 210px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 0;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.ncj-audio-list::-webkit-scrollbar,
+.ncj-audio-list::-webkit-scrollbar-corner {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
+}
+.ncj-audio-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.04);
+  color: #f5f3ff;
+  cursor: pointer;
+  width: 100%;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  text-align: left;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.ncj-audio-card:hover {
+  background: rgba(255, 255, 255, 0.085);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.ncj-audio-card.active {
+  background: rgba(168, 155, 255, 0.11);
+  border-color: rgba(168, 155, 255, 0.34);
+}
+.ncj-audio-card .ncj-row-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.ncj-audio-card.active .ncj-row-icon {
+  background: rgba(168, 155, 255, 0.2);
+  color: #c9bfff;
+}
+.ncj-audio-card .ncj-device-name {
+  font-size: 13px;
+  font-weight: 640;
 }
 
+/* Styled Noctra Rename Device Modal */
+.ncj-rename-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483050;
+  background: rgba(6, 5, 14, 0.68);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  animation: ncjFadeIn 0.16s ease;
+}
+@keyframes ncjFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.ncj-rename-modal {
+  width: min(390px, 100%);
+  border-radius: 24px;
+  padding: 22px 22px 20px;
+  background:
+    radial-gradient(circle at 85% 12%, rgba(168, 155, 255, 0.2), transparent 52%),
+    linear-gradient(180deg, rgba(25, 21, 40, 0.98) 0%, rgba(17, 15, 28, 0.99) 100%);
+  border: 1px solid rgba(186, 173, 255, 0.24);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #f5f3ff;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: ncjPop 0.2s cubic-bezier(0.2, 0.85, 0.25, 1);
+}
+.ncj-rename-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.ncj-rename-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: rgba(168, 155, 255, 0.16);
+  border: 1px solid rgba(168, 155, 255, 0.32);
+  color: #c9bfff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.ncj-rename-title {
+  font-size: 16px;
+  font-weight: 760;
+}
+.ncj-rename-sub {
+  font-size: 12px;
+  color: rgba(226, 222, 248, 0.6);
+  margin-top: 2px;
+}
+.ncj-rename-input {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(168, 155, 255, 0.34);
+  background: rgba(10, 8, 18, 0.68);
+  color: #fff;
+  font-size: 14.5px;
+  font-weight: 600;
+  outline: none;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+.ncj-rename-input:focus {
+  border-color: #b4a7ff;
+  box-shadow: 0 0 0 3px rgba(168, 155, 255, 0.2);
+}
+.ncj-rename-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+/* Sleek compact floating pill (Connect "Играет на..." on PC & Mobile; Jam on Mobile only) */
+.ncj-live-banner {
+  position: fixed;
+  right: 22px;
+  bottom: calc(var(--playbar-space, 130px) + 10px);
+  z-index: 3300;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(139, 118, 255, 0.94), rgba(99, 84, 232, 0.94));
+  color: #fff;
+  font-size: 12px;
+  font-weight: 680;
+  line-height: 1.2;
+  max-width: calc(100vw - 32px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  cursor: pointer;
+  transition: transform 0.16s ease, opacity 0.16s ease;
+}
+.ncj-live-banner.is-connect {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.94), rgba(5, 150, 105, 0.94));
+  border-color: rgba(110, 231, 183, 0.35);
+}
+.ncj-live-banner.hidden {
+  display: none !important;
+}
+
+/* Compact QR Box & Buttons (never overflow card borders on mobile or desktop!) */
+.ncj-qr-box {
+  gap: 11px !important;
+  padding: 12px !important;
+  align-items: center !important;
+}
+.ncj-qr-box .ncj-qr-svg {
+  width: 92px !important;
+  height: 92px !important;
+  flex-shrink: 0 !important;
+}
+.ncj-qr-box .ncj-room-code {
+  font-size: 20px !important;
+  letter-spacing: 0.16em !important;
+}
+.ncj-qr-box .ncj-row-inline {
+  gap: 6px !important;
+  flex-wrap: nowrap !important;
+}
+.ncj-qr-box .ncj-pill-btn.sm {
+  height: 32px !important;
+  min-height: 32px !important;
+  padding: 0 10px !important;
+  font-size: 11.5px !important;
+  white-space: nowrap !important;
+  min-width: 0 !important;
+  gap: 4px !important;
+}
+.ncj-tab {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Full-Screen Live Camera QR Scanner Overlay */
+.ncj-qr-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483600;
+  background: #000;
+  overflow: hidden;
+}
+.ncj-qr-fullscreen video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ncj-qr-fs-shade {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: calc(max(env(safe-area-inset-top, 0px), var(--safe-top, 24px)) + 16px) 18px calc(max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 16px)) + 24px);
+  box-sizing: border-box;
+  background: radial-gradient(circle at center, transparent 30%, rgba(4, 3, 10, 0.72) 78%);
+}
+.ncj-qr-fs-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ncj-qr-fs-title {
+  font-size: 16px;
+  font-weight: 760;
+  color: #fff;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+}
+.ncj-qr-fs-close {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(12, 10, 22, 0.68);
+  color: #fff;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.ncj-qr-fs-frame-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+.ncj-qr-fs-frame {
+  position: relative;
+  width: min(250px, 68vw);
+  height: min(250px, 68vw);
+  border-radius: 22px;
+  box-shadow: 0 0 0 9999px rgba(4, 3, 10, 0.45);
+  overflow: hidden;
+}
+.ncj-qr-c {
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  border-color: #b4a7ff;
+  border-style: solid;
+}
+.ncj-qr-c.tl { top: 0; left: 0; border-width: 4px 0 0 4px; border-top-left-radius: 18px; }
+.ncj-qr-c.tr { top: 0; right: 0; border-width: 4px 4px 0 0; border-top-right-radius: 18px; }
+.ncj-qr-c.bl { bottom: 0; left: 0; border-width: 0 0 4px 4px; border-bottom-left-radius: 18px; }
+.ncj-qr-c.br { bottom: 0; right: 0; border-width: 0 4px 4px 0; border-bottom-right-radius: 18px; }
+.ncj-qr-scanline {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #c4b5fd, #e879f9, transparent);
+  box-shadow: 0 0 12px #c4b5fd;
+  animation: ncjQrSweep 2.1s ease-in-out infinite;
+}
+@keyframes ncjQrSweep {
+  0%, 100% { top: 14px; opacity: 0.7; }
+  50% { top: calc(100% - 16px); opacity: 1; }
+}
+.ncj-qr-fs-hint {
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(245, 243, 255, 0.9);
+  text-align: center;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(12, 10, 22, 0.62);
+}
+.ncj-qr-fs-bottom {
+  display: flex;
+  justify-content: center;
+}
+
+/* ── Mobile Adaptive Floating Rounded Card (Screenshot 1, 4, 5) ───────── */
+html.is-mobile .ncj-drawer-backdrop {
+  align-items: flex-end;
+  justify-content: center;
+  padding: calc(max(env(safe-area-inset-top, 0px), var(--safe-top, 28px)) + 14px) 10px calc(max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px)) + var(--mini-h, 64px) + 18px) 10px !important;
+  background: rgba(4, 3, 10, 0.52) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
 html.is-mobile .ncj-drawer {
-  width: 100vw;
-  max-height: 88vh;
-  border-radius: 28px 28px 0 0;
-  border-bottom: none;
-  padding-bottom: env(safe-area-inset-bottom, 14px);
+  width: min(440px, calc(100vw - 20px)) !important;
+  max-height: calc(100dvh - max(env(safe-area-inset-top, 0px), var(--safe-top, 28px)) - max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px)) - var(--mini-h, 64px) - 36px) !important;
+  border-radius: 26px !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  padding-bottom: 4px !important;
 }
 html.is-mobile .ncj-drag-handle {
   display: block;
+  margin: 8px auto 0;
 }
 html.is-mobile .ncj-header {
-  padding: 10px 20px 12px;
+  padding: 10px 16px 8px;
 }
 html.is-mobile .ncj-header-icon {
   display: none;
 }
 html.is-mobile .ncj-header-title {
-  font-size: 20px;
+  font-size: 17.5px;
+  gap: 8px;
 }
 html.is-mobile .ncj-close-btn {
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
 }
-/* Mobile active pill: bright soft lavender #a89bff with dark ink text! */
+html.is-mobile .ncj-tabs-track {
+  margin: 0 14px 6px;
+}
+html.is-mobile .ncj-tab {
+  padding: 8px 10px;
+  font-size: 12.5px;
+}
 html.is-mobile .ncj-tab.active {
   background: linear-gradient(135deg, #b3a6ff 0%, #9b8cff 100%);
   border-color: transparent;
   color: #131020;
-  box-shadow: 0 4px 18px rgba(168, 155, 255, 0.42);
+  box-shadow: 0 4px 16px rgba(168, 155, 255, 0.4);
+}
+html.is-mobile .ncj-body {
+  padding: 6px 14px 14px;
+  gap: 10px;
 }
 html.is-mobile .ncj-active-hero {
   background: rgba(255, 255, 255, 0.05);
   border-color: rgba(255, 255, 255, 0.11);
-  border-radius: 20px;
-  padding: 14px 16px;
+  border-radius: 18px;
+  padding: 11px 13px;
 }
 html.is-mobile .ncj-teal-icon-box,
 html.is-mobile .ncj-edit-dev-btn,
@@ -855,6 +1194,13 @@ html.is-mobile .ncj-eq-bars {
 }
 html.is-mobile .ncj-hero-vol-wrap {
   display: flex;
+  gap: 6px;
+}
+html.is-mobile .ncj-vol-range {
+  width: 68px;
+  min-width: 56px;
+  height: 4px;
+  flex-shrink: 0;
 }
 html.is-mobile .ncj-jam-cta-desktop {
   display: none;
@@ -862,9 +1208,33 @@ html.is-mobile .ncj-jam-cta-desktop {
 html.is-mobile .ncj-jam-promo-actions {
   display: flex;
 }
+html.is-mobile .ncj-jam-promo {
+  padding: 12px 14px;
+}
+html.is-mobile .ncj-jam-cta-mobile {
+  height: 40px;
+  font-size: 13.5px;
+}
+html.is-mobile .ncj-qr-circle-btn {
+  width: 40px;
+  height: 40px;
+}
+html.is-mobile .ncj-pill-btn {
+  min-height: 36px;
+  font-size: 13px;
+}
+/* Compact Jam / Connect pill sitting just above the mobile mini-player (Screenshot 5!) */
 html.is-mobile .ncj-live-banner {
-  right: 12px;
-  left: 12px;
-  bottom: calc(134px + env(safe-area-inset-bottom, 0px));
-  justify-content: center;
+  left: 50% !important;
+  right: auto !important;
+  transform: translateX(-50%) !important;
+  bottom: calc(max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px)) + var(--mini-h, 64px) + 18px) !important;
+  padding: 5px 13px !important;
+  font-size: 11.5px !important;
+  max-width: calc(100vw - 36px) !important;
+  width: auto !important;
+  justify-content: center !important;
+}
+html.is-mobile body.np-open .ncj-live-banner {
+  display: none !important;
 }

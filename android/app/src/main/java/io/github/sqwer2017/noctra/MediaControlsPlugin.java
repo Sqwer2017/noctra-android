@@ -13,6 +13,7 @@ import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
@@ -31,6 +32,7 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -64,9 +66,11 @@ import java.util.concurrent.Executors;
  */
 @CapacitorPlugin(
         name = "MurielMedia",
-        // asked for by allowIsland, once when the first song plays (media-controls.js) and from the island row.
-        // Android 13+ is meant to show media notifications without it, but many phones hide them too (#25).
-        permissions = { @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications") })
+        permissions = {
+                @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications"),
+                @Permission(strings = { Manifest.permission.CAMERA }, alias = "camera"),
+                @Permission(strings = { Manifest.permission.BLUETOOTH_CONNECT }, alias = "bluetooth")
+        })
 public class MediaControlsPlugin extends Plugin {
     static final String CHANNEL = "playback";
     static final int NOTIFICATION_ID = 7041;
@@ -775,6 +779,130 @@ public class MediaControlsPlugin extends Plugin {
         handler.removeCallbacks(islandPost);
         handler.post(islandPost);
         try { ctx.getSystemService(NotificationManager.class).cancel(ISLAND_ID); } catch (Exception ignored) {}
+    }
+
+    @PluginMethod
+    public void ensureCameraPermission(PluginCall call) {
+        if (ContextCompat.checkSelfPermission(getContext(), Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            JSObject ret = new JSObject();
+            ret.put("granted", true);
+            call.resolve(ret);
+            return;
+        }
+        requestPermissionForAlias("camera", call, "cameraPermCallback");
+    }
+
+    @PermissionCallback
+    private void cameraPermCallback(PluginCall call) {
+        boolean ok = ContextCompat.checkSelfPermission(getContext(), Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+        JSObject ret = new JSObject();
+        ret.put("granted", ok);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getAudioOutputs(PluginCall call) {
+        JSArray list = new JSArray();
+        try {
+            AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+            if (am != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                AudioDeviceInfo[] devs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+                boolean btActive = am.isBluetoothA2dpOn();
+                boolean wiredActive = am.isWiredHeadsetOn();
+                boolean hasBtOrWired = false;
+                java.util.LinkedHashMap<String, JSObject> unique = new java.util.LinkedHashMap<>();
+
+                // First pass: detect active external outputs
+                for (AudioDeviceInfo d : devs) {
+                    int t = d.getType();
+                    if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                            || (Build.VERSION.SDK_INT >= 31 && (t == AudioDeviceInfo.TYPE_BLE_HEADSET || t == AudioDeviceInfo.TYPE_BLE_SPEAKER))
+                            || t == AudioDeviceInfo.TYPE_WIRED_HEADSET
+                            || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                            || t == AudioDeviceInfo.TYPE_USB_HEADSET) {
+                        hasBtOrWired = true;
+                    }
+                }
+
+                for (AudioDeviceInfo d : devs) {
+                    int t = d.getType();
+                    String kind = null;
+                    String fallbackLabel = null;
+                    boolean isDef = false;
+                    if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                            || (Build.VERSION.SDK_INT >= 31 && (t == AudioDeviceInfo.TYPE_BLE_HEADSET || t == AudioDeviceInfo.TYPE_BLE_SPEAKER))
+                            || t == AudioDeviceInfo.TYPE_HEARING_AID) {
+                        kind = "bluetooth";
+                        fallbackLabel = "Наушники Bluetooth";
+                        isDef = btActive || hasBtOrWired;
+                    } else if (t == AudioDeviceInfo.TYPE_WIRED_HEADSET
+                            || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                            || t == AudioDeviceInfo.TYPE_USB_HEADSET) {
+                        kind = "wired";
+                        fallbackLabel = "Проводные наушники";
+                        isDef = wiredActive && !btActive;
+                    } else if (t == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                        kind = "speaker";
+                        fallbackLabel = "Динамик телефона";
+                        isDef = !btActive && !wiredActive && !hasBtOrWired;
+                    }
+                    if (kind == null) continue;
+                    String prod = "";
+                    try {
+                        CharSequence cs = d.getProductName();
+                        if (cs != null) prod = cs.toString().trim();
+                    } catch (Throwable ignored) {}
+                    // Avoid showing phone's own model name for built-in speaker
+                    if ("speaker".equals(kind) || prod.isEmpty() || prod.equalsIgnoreCase(Build.MODEL)) {
+                        prod = fallbackLabel;
+                    }
+                    String dedupKey = kind + "::" + prod.toLowerCase(Locale.ROOT);
+                    if (!unique.containsKey(dedupKey)) {
+                        JSObject item = new JSObject();
+                        item.put("id", "android_" + d.getId());
+                        item.put("nativeId", d.getId());
+                        item.put("label", prod);
+                        item.put("kind", kind);
+                        item.put("isDefault", isDef);
+                        unique.put(dedupKey, item);
+                    }
+                }
+                // Put active device first
+                for (JSObject o : unique.values()) {
+                    if (Boolean.TRUE.equals(o.getBoolean("isDefault", false))) list.put(o);
+                }
+                for (JSObject o : unique.values()) {
+                    if (!Boolean.TRUE.equals(o.getBoolean("isDefault", false))) list.put(o);
+                }
+            }
+        } catch (Throwable ignored) {}
+        JSObject res = new JSObject();
+        res.put("devices", list);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void selectAudioOutput(PluginCall call) {
+        boolean opened = false;
+        try {
+            Intent intent = new Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG");
+            intent.setPackage("com.android.systemui");
+            intent.putExtra("package_name", getContext().getPackageName());
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().sendBroadcast(intent);
+            opened = true;
+        } catch (Throwable ignored) {}
+        if (!opened) {
+            try {
+                Intent bt = new Intent(Settings.ACTION_BLUETOOTH_SETTINGS);
+                bt.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(bt);
+                opened = true;
+            } catch (Throwable ignored) {}
+        }
+        JSObject res = new JSObject();
+        res.put("success", opened);
+        call.resolve(res);
     }
 
     @Override

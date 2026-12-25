@@ -78,6 +78,9 @@ module.exports = function mediaControls() {
       subtitle: opts.subtitle || 'В сети • Готово к управлению'
     }).catch(() => {}),
     wakeForRemotePlay: () => plugin.wakeForRemotePlay().catch(() => {}),
+    getAudioOutputs: () => plugin.getAudioOutputs().catch(() => ({ devices: [] })),
+    selectAudioOutput: (id, kind) => plugin.selectAudioOutput({ id: String(id || ''), kind: String(kind || '') }).catch(() => ({ success: false })),
+    ensureCameraPermission: () => plugin.ensureCameraPermission().then((r) => !!(r && r.granted)).catch(() => false),
     onTick: (fn) => {
       if (typeof fn !== 'function') return () => {};
       tickHandlers.add(fn);

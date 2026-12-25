@@ -21,15 +21,19 @@
   // ── Realtime WebSocket Multiplexer (Connect + Jam) ────────────────────────
   let ws = null;
   let wsHb = null;
+  let wsTokenTimer = null;
   let wsReconnect = null;
   let wsRef = 1;
   let wsConnected = false;
+  let wsConnecting = false;
+  let audioPermissionAttempted = false;
 
   // ── Noctra Connect State ──────────────────────────────────────────────────
   let connectTopic = '';
   let connectJoined = false;
   let connectDevices = new Map(); // deviceId -> presence payload
   let remoteTargetDeviceId = null; // when controlling ANOTHER device
+  let remoteGraceTimer = null;
   let lastBroadcastSig = '';
   let applyingRemote = false;
 
@@ -167,51 +171,124 @@
     return `<img class="ncj-qr-svg" src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&ecc=M&data=${urlEncoded}" alt="QR">`;
   }
 
-  /* ── Audio Outputs (Bluetooth, Speakers, DAC via setSinkId) ──────────── */
+  /* ── Audio Outputs (Native Windows CoreAudio COM + WebView2 fallback, ZERO mic prompts!) ── */
   async function refreshAudioOutputs(showFeedback = false) {
     try {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
-        audioOutputs = [];
-      } else {
-        const list = await navigator.mediaDevices.enumerateDevices();
-        audioOutputs = list
-          .filter((d) => d.kind === 'audiooutput')
-          .map((d, idx) => ({
-            deviceId: d.deviceId,
-            label: d.label || (d.deviceId === 'default'
-              ? (isMobileUi()
-                ? tr('System Audio / Bluetooth', 'Наушники Bluetooth / Динамик', 'Навушники Bluetooth / Динамік')
-                : tr('Speakers (PC)', 'Динамики (ПК)', 'Динаміки (ПК)'))
-              : `${tr('Audio Output', 'Аудиовыход', 'Аудіовихід')} #${idx + 1}`)
-          }));
+      let outputs = [];
+
+      // 1. On Android Mobile, query native AudioManager.getDevices (real Bluetooth headset & speaker names!)
+      if (isMobileUi() && window.MurielConnectNative && typeof window.MurielConnectNative.getAudioOutputs === 'function') {
+        try {
+          const data = await window.MurielConnectNative.getAudioOutputs();
+          if (data && Array.isArray(data.devices) && data.devices.length > 0) {
+            outputs = data.devices
+              .filter((d) => d && d.label)
+              .map((d, i) => ({
+                deviceId: String(d.id || ('android_' + i)),
+                label: String(d.label).trim(),
+                kind: String(d.kind || 'speaker'),
+                isSystemDefault: Boolean(d.isDefault),
+                nativeAndroid: true
+              }));
+            const defItem = outputs.find((o) => o.isSystemDefault);
+            if (defItem) selectedSinkId = defItem.deviceId;
+          }
+        } catch (_) {}
       }
-      if (audioOutputs.length === 0) {
-        audioOutputs = [{
+
+      // 2. On Desktop PC, query native Windows IMMDeviceEnumerator via Rust backend (0 permission popups, real names + active default!)
+      if (!isMobileUi()) {
+        try {
+          const port = (bridge() && bridge().getServerPort && bridge().getServerPort()) || 19742;
+          const res = await fetch(`http://127.0.0.1:${port}/api/audio-outputs`, { signal: AbortSignal.timeout(5000) });
+          const data = await res.json();
+          if (data && Array.isArray(data.devices) && data.devices.length > 0) {
+            outputs = data.devices
+              .filter((d) => d && d.label)
+              .map((d, i) => ({
+                deviceId: String(d.id || ('win_' + i)),
+                label: String(d.label).trim(),
+                isSystemDefault: Boolean(d.isDefault),
+                nativeWindows: true
+              }));
+            const defItem = outputs.find((o) => o.isSystemDefault);
+            if (defItem) selectedSinkId = defItem.deviceId;
+          }
+        } catch (_) {}
+      }
+
+      // 2. Fallback to WebView2 enumerateDevices (NEVER call getUserMedia — that locks frameless WebView2 HWNDs!)
+      if (outputs.length === 0 && navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+        const list = await navigator.mediaDevices.enumerateDevices();
+        const rawOut = list.filter((d) => d.kind === 'audiooutput');
+        const seenLabels = new Set();
+        rawOut.forEach((d) => {
+          if (!d.label || !d.label.trim()) return;
+          if (d.deviceId === 'communications' || d.deviceId === 'default') return;
+          const clean = String(d.label).replace(/^(?:Default|По умолчанию|Standard)\s*[-–—]\s*/i, '').trim();
+          const low = clean.toLowerCase();
+          if (seenLabels.has(low)) return;
+          seenLabels.add(low);
+          outputs.push({
+            deviceId: d.deviceId,
+            label: clean,
+            isSystemDefault: false,
+            nativeWindows: false
+          });
+        });
+      }
+
+      if (outputs.length === 0) {
+        outputs = [{
           deviceId: 'default',
           label: isMobileUi()
             ? tr('System Audio / Bluetooth', 'Наушники Bluetooth / Динамик', 'Навушники Bluetooth / Динамік')
-            : tr('Speakers (PC)', 'Динамики (ПК)', 'Динаміки (ПК)')
+            : tr('Speakers (PC)', 'Динамики (ПК)', 'Динаміки (ПК)'),
+          isSystemDefault: true,
+          nativeWindows: false
         }];
       }
+
+      audioOutputs = outputs;
       if (showFeedback) toast(tr('Audio devices refreshed', 'Список аудиовыходов обновлён', 'Список аудіовиходів оновлено'), 'info');
       if (drawerOpen) renderDrawer();
     } catch (_) {
-      audioOutputs = [{
-        deviceId: 'default',
-        label: isMobileUi() ? 'Наушники Bluetooth / Динамик' : 'Динамики (ПК)'
-      }];
       if (drawerOpen) renderDrawer();
     }
   }
 
   async function selectAudioOutput(deviceId) {
     const b = bridge();
+    const hit = audioOutputs.find((d) => d.deviceId === deviceId);
     selectedSinkId = deviceId || 'default';
     try { localStorage.setItem(AUDIO_SINK_KEY, selectedSinkId); } catch (_) {}
-    if (b && typeof b.setOutputDevice === 'function') {
+    if (hit && hit.nativeAndroid && window.MurielConnectNative && typeof window.MurielConnectNative.selectAudioOutput === 'function') {
+      try {
+        await window.MurielConnectNative.selectAudioOutput(deviceId, hit.kind || '');
+        setTimeout(() => refreshAudioOutputs(false), 1200);
+      } catch (_) {}
+    } else if (hit && hit.nativeWindows) {
+      try {
+        const port = (bridge() && bridge().getServerPort && bridge().getServerPort()) || 19742;
+        const res = await fetch(`http://127.0.0.1:${port}/api/audio-outputs/select`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: deviceId }),
+          signal: AbortSignal.timeout(5000)
+        });
+        const data = await res.json();
+        if (data && data.success) {
+          audioOutputs.forEach((o) => { o.isSystemDefault = (o.deviceId === deviceId); });
+          toast(`${tr('Audio output:', 'Выход звука:', 'Вихід звуку:')} ${hit.label}`, 'success');
+        } else {
+          toast(tr('Could not switch audio device', 'Не удалось переключить аудиоустройство', 'Не вдалося перемкнути аудіопристрій'), 'error');
+        }
+      } catch (_) {
+        toast(tr('Could not switch audio device', 'Не удалось переключить аудиоустройство', 'Не вдалося перемкнути аудіопристрій'), 'error');
+      }
+    } else if (b && typeof b.setOutputDevice === 'function') {
       const ok = await b.setOutputDevice(selectedSinkId);
       if (ok) {
-        const hit = audioOutputs.find((d) => d.deviceId === selectedSinkId);
         toast(`${tr('Audio output:', 'Выход звука:', 'Вихід звуку:')} ${hit ? hit.label : selectedSinkId}`, 'success');
       }
     }
@@ -220,13 +297,13 @@
 
   function outputIconSvg(label) {
     const low = String(label || '').toLowerCase();
-    if (/bluetooth|airpods|buds|headset|headphone|wh-|wf-|g pro|hyperx|razer|logitech|наушн|гарнитур/i.test(low)) {
-      return '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z"/><path d="M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>';
+    if (/bluetooth|airpods|buds|headset|headphone|wh-|wf-|blackshark|g pro|hyperx|razer|logitech|steelseries|jbl|sony|наушн|гарнитур/i.test(low)) {
+      return '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z"/><path d="M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>';
     }
-    if (/hdmi|display|monitor|tv|экран|монитор/i.test(low)) {
-      return '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>';
+    if (/hdmi|display|monitor|msi|philips|samsung|lg|asus|acer|dell|benq|aoc|lf\d|htv|amd high definition|nvidia high definition|tv|экран|монитор/i.test(low)) {
+      return '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>';
     }
-    return '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+    return '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
   }
 
   function deviceTypeIconSvg(type) {
@@ -290,38 +367,79 @@
 
   function disconnectWs() {
     wsConnected = false;
+    wsConnecting = false;
     connectJoined = false;
     jamState.joined = false;
     if (wsHb) { clearInterval(wsHb); wsHb = null; }
+    if (wsTokenTimer) { clearInterval(wsTokenTimer); wsTokenTimer = null; }
     if (wsReconnect) { clearTimeout(wsReconnect); wsReconnect = null; }
     if (ws) {
       try { ws.onclose = null; ws.close(); } catch (_) {}
       ws = null;
     }
+    try { window.dispatchEvent(new CustomEvent('noctra:connect-status', { detail: { connected: false } })); } catch (_) {}
   }
 
-  function ensureWsConnected() {
+  async function ensureWsConnected() {
     const cfg = getSbConfig();
     if (!cfg || !cfg.url || !cfg.anonKey) return false;
     syncAndroidBackgroundStandby();
-    if (ws && (ws.readyState === 0 || ws.readyState === 1)) return true;
+    if (ws && (ws.readyState === 0 || ws.readyState === 1)) {
+      // If socket is already open but we just signed in, join Connect channel immediately!
+      if (wsConnected && !connectJoined) {
+        const sb = getSb();
+        const fresh = (sb && typeof sb.ensureFreshSession === 'function') ? await sb.ensureFreshSession().catch(() => getSession()) : getSession();
+        if (fresh && fresh.user && fresh.user.id) {
+          connectTopic = `realtime:noctra_connect_${fresh.user.id}`;
+          joinTopic(connectTopic, getDeviceId());
+        }
+      }
+      return true;
+    }
+    if (wsConnecting) return true;
+    wsConnecting = true;
+
+    // ALWAYS refresh JWT before opening Realtime WebSocket so expired 1-hour tokens never break Noctra Connect!
+    let freshSess = getSession();
+    try {
+      const sb = getSb();
+      if (sb && typeof sb.ensureFreshSession === 'function' && freshSess) {
+        freshSess = await sb.ensureFreshSession().catch(() => freshSess);
+      }
+    } catch (_) {}
 
     const wsBase = cfg.url.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
     const url = `${wsBase}/realtime/v1/websocket?apikey=${encodeURIComponent(cfg.anonKey)}&vsn=1.0.0`;
     try {
       ws = new WebSocket(url);
     } catch (_) {
+      wsConnecting = false;
       return false;
     }
 
     ws.onopen = () => {
+      wsConnecting = false;
       wsConnected = true;
       if (wsHb) clearInterval(wsHb);
       wsHb = setInterval(() => {
         wsSend('phoenix', 'heartbeat', {});
       }, 20000);
 
-      const sess = getSession();
+      // Keep Realtime access_token fresh every 35 minutes so long PC sessions never drop Connect!
+      if (wsTokenTimer) clearInterval(wsTokenTimer);
+      wsTokenTimer = setInterval(async () => {
+        try {
+          const sb = getSb();
+          if (!sb || typeof sb.ensureFreshSession !== 'function') return;
+          const s = await sb.ensureFreshSession();
+          if (s && s.access_token) {
+            if (connectTopic) wsSend(connectTopic, 'access_token', { access_token: s.access_token });
+            if (jamState.active && jamState.topic) wsSend(jamState.topic, 'access_token', { access_token: s.access_token });
+          }
+        } catch (_) {}
+      }, 35 * 60 * 1000);
+
+      const sess = getSession() || freshSess;
       if (sess && sess.user && sess.user.id) {
         connectTopic = `realtime:noctra_connect_${sess.user.id}`;
         joinTopic(connectTopic, getDeviceId());
@@ -336,18 +454,28 @@
       try { msg = JSON.parse(ev.data); } catch (_) { return; }
       if (!msg || !msg.topic) return;
 
-      if (msg.event === 'phx_reply' && msg.payload && msg.payload.status === 'ok') {
-        if (msg.topic === connectTopic && !connectJoined) {
-          connectJoined = true;
-          publishConnectPresence();
-        } else if (jamState.active && msg.topic === jamState.topic && !jamState.joined) {
-          jamState.joined = true;
-          publishJamPresence();
-          if (jamState.isHost) {
-            broadcastJamSnapshot();
-          } else {
-            sendBroadcast(jamState.topic, 'jam_request_state', { from: getDeviceId(), name: getUserDisplayName() });
+      if (msg.event === 'phx_reply') {
+        if (msg.payload && msg.payload.status === 'ok') {
+          if (msg.topic === connectTopic && !connectJoined) {
+            connectJoined = true;
+            publishConnectPresence();
+            sendBroadcast(connectTopic, 'device_hello', buildLocalPresencePayload());
+            try { window.dispatchEvent(new CustomEvent('noctra:connect-status', { detail: { connected: true } })); } catch (_) {}
+            if (drawerOpen) renderDrawer();
+          } else if (jamState.active && msg.topic === jamState.topic && !jamState.joined) {
+            jamState.joined = true;
+            publishJamPresence();
+            if (jamState.isHost) {
+              broadcastJamSnapshot();
+            } else {
+              sendBroadcast(jamState.topic, 'jam_request_state', { from: getDeviceId(), name: getUserDisplayName() });
+            }
           }
+        } else if (msg.payload && msg.payload.status === 'error' && msg.topic === connectTopic) {
+          // Token expired or channel rejected — force refresh session and reconnect!
+          disconnectWs();
+          clearTimeout(wsReconnect);
+          wsReconnect = setTimeout(ensureWsConnected, 2500);
         }
         return;
       }
@@ -360,16 +488,19 @@
     };
 
     ws.onclose = () => {
+      wsConnecting = false;
       wsConnected = false;
       connectJoined = false;
       jamState.joined = false;
       if (wsHb) { clearInterval(wsHb); wsHb = null; }
+      if (wsTokenTimer) { clearInterval(wsTokenTimer); wsTokenTimer = null; }
+      try { window.dispatchEvent(new CustomEvent('noctra:connect-status', { detail: { connected: false } })); } catch (_) {}
       if (getSession() || jamState.active) {
         clearTimeout(wsReconnect);
         wsReconnect = setTimeout(ensureWsConnected, 3000);
       }
     };
-    ws.onerror = () => {};
+    ws.onerror = () => { wsConnecting = false; };
     return true;
   }
 
@@ -416,12 +547,24 @@
     } catch (_) {}
   }
 
+  function syncRemoteMirrorUi() {
+    if (!remoteTargetDeviceId) return;
+    const remoteDev = connectDevices.get(remoteTargetDeviceId);
+    if (!remoteDev) return;
+    const b = bridge();
+    if (b && typeof b.syncRemoteMirror === 'function') {
+      try { b.syncRemoteMirror(remoteDev); } catch (_) {}
+    }
+  }
+
   function handleConnectMessage(msg) {
     const myId = getDeviceId();
     if (msg.event === 'presence_state') {
       connectDevices = parsePresenceList(msg.payload);
-      if (remoteTargetDeviceId && !connectDevices.has(remoteTargetDeviceId)) {
-        remoteTargetDeviceId = null;
+      if (remoteTargetDeviceId && connectDevices.has(remoteTargetDeviceId)) {
+        clearTimeout(remoteGraceTimer);
+        remoteGraceTimer = null;
+        syncRemoteMirrorUi();
       }
       updateIndicators();
       if (drawerOpen) renderDrawer();
@@ -431,15 +574,33 @@
     if (msg.event === 'presence_diff' && msg.payload) {
       const joins = parsePresenceList(msg.payload.joins);
       const leaves = msg.payload.leaves || {};
+      // IMPORTANT: Phoenix Presence emits BOTH `leaves` (old meta) and `joins` (new meta) on every presence update!
+      // Only remove a device if it is truly gone (NOT present in `joins`)!
       for (const k of Object.keys(leaves)) {
-        connectDevices.delete(k);
+        if (joins.has(k)) continue;
         if (remoteTargetDeviceId === k) {
-          remoteTargetDeviceId = null;
-          toast(tr('Remote device disconnected', 'Удалённое устройство отключилось', 'Віддалений пристрій відключився'), 'info');
+          // 12-second grace period so brief Wi-Fi/screen-off reconnects NEVER break Spotify-style remote control!
+          clearTimeout(remoteGraceTimer);
+          const leavingId = k;
+          remoteGraceTimer = setTimeout(() => {
+            remoteGraceTimer = null;
+            if (remoteTargetDeviceId === leavingId && !connectDevices.has(leavingId)) {
+              remoteTargetDeviceId = null;
+              updateIndicators();
+              if (drawerOpen) renderDrawer();
+              toast(tr('Remote device disconnected', 'Удалённое устройство отключилось', 'Віддалений пристрій відключився'), 'info');
+            }
+          }, 12000);
         }
+        connectDevices.delete(k);
       }
       for (const [k, v] of joins.entries()) {
         connectDevices.set(k, v);
+        if (remoteTargetDeviceId === k) {
+          clearTimeout(remoteGraceTimer);
+          remoteGraceTimer = null;
+          syncRemoteMirrorUi();
+        }
       }
       updateIndicators();
       if (drawerOpen) renderDrawer();
@@ -449,7 +610,42 @@
     if (msg.event === 'broadcast' && msg.payload) {
       const evName = msg.payload.event;
       const p = msg.payload.payload || {};
-      if (p.from === myId) return;
+      if (p.from === myId || p.deviceId === myId) return;
+
+      // Instant device discovery ping (guarantees PC & Phone see each other even after sleep!)
+      if (evName === 'device_hello' && p.deviceId) {
+        connectDevices.set(p.deviceId, p);
+        if (remoteTargetDeviceId === p.deviceId) {
+          clearTimeout(remoteGraceTimer);
+          remoteGraceTimer = null;
+          syncRemoteMirrorUi();
+        }
+        sendBroadcast(connectTopic, 'device_ack', buildLocalPresencePayload());
+        updateIndicators();
+        if (drawerOpen) renderDrawer();
+        return;
+      }
+      if (evName === 'device_ack' && p.deviceId) {
+        connectDevices.set(p.deviceId, p);
+        if (remoteTargetDeviceId === p.deviceId) {
+          clearTimeout(remoteGraceTimer);
+          remoteGraceTimer = null;
+          syncRemoteMirrorUi();
+        }
+        updateIndicators();
+        if (drawerOpen) renderDrawer();
+        return;
+      }
+      if (evName === 'device_discover') {
+        publishConnectPresence();
+        sendBroadcast(connectTopic, 'device_ack', buildLocalPresencePayload());
+        return;
+      }
+      // Ultra-low-egress 90-byte cloud sync notification (replaces multi-MB postgres_changes!)
+      if (evName === 'cloud_state_updated') {
+        try { window.dispatchEvent(new CustomEvent('noctra:remote-state-ping', { detail: p })); } catch (_) {}
+        return;
+      }
 
       if (evName === 'active_playback_claimed') {
         const b = bridge();
@@ -509,9 +705,12 @@
             b.applyRemoteTrack(p.track, q, Number(p.queueIndex) || 0, 0, true);
           }
         } finally {
-          setTimeout(() => { applyingRemote = false; }, 400);
+          setTimeout(() => { applyingRemote = false; }, 500);
         }
-        setTimeout(publishConnectPresence, 250);
+        setTimeout(() => {
+          publishConnectPresence();
+          if (connectJoined && connectTopic) sendBroadcast(connectTopic, 'device_ack', buildLocalPresencePayload());
+        }, 280);
         return;
       }
 
@@ -529,27 +728,73 @@
     const b = bridge();
     const st = b ? b.getFullState() : {};
     const targetDev = connectDevices.get(targetDeviceId);
+    const wasPlayingLocally = Boolean(st.isPlaying && st.track);
+
+    clearTimeout(remoteGraceTimer);
+    remoteGraceTimer = null;
 
     if (b && st.isPlaying) {
       applyingRemote = true;
-      try { b.pauseLocal(); } finally { setTimeout(() => { applyingRemote = false; }, 300); }
+      try { b.pauseLocal(); } finally { setTimeout(() => { applyingRemote = false; }, 450); }
     }
     remoteTargetDeviceId = targetDeviceId;
-    sendBroadcast(connectTopic, 'transfer_playback', {
-      from: getDeviceId(),
-      fromName: getDeviceName(),
-      target: targetDeviceId,
-      track: compactTrack(st.track),
-      queue: (Array.isArray(st.queue) ? st.queue.slice(0, 60) : []).map(compactTrack).filter(Boolean),
-      queueIndex: Number.isInteger(st.queueIndex) ? st.queueIndex : 0,
-      position: Number(st.currentTime) || 0,
-      volume: Number(st.volume) || 0.85,
-      isPlaying: true
-    });
+
+    // Spotify Connect behavior:
+    // - If local device was actively playing, hand off our track & queue to the target device.
+    // - If local device was paused/idle, keep target's active track and instantly link as remote controller!
+    if (wasPlayingLocally) {
+      sendBroadcast(connectTopic, 'transfer_playback', {
+        from: getDeviceId(),
+        fromName: getDeviceName(),
+        target: targetDeviceId,
+        track: compactTrack(st.track),
+        queue: (Array.isArray(st.queue) ? st.queue.slice(0, 60) : []).map(compactTrack).filter(Boolean),
+        queueIndex: Number.isInteger(st.queueIndex) ? st.queueIndex : 0,
+        position: Number(st.currentTime) || 0,
+        volume: Number(st.volume) || 0.85,
+        isPlaying: true
+      });
+    } else {
+      sendBroadcast(connectTopic, 'device_discover', { from: getDeviceId() });
+      syncRemoteMirrorUi();
+    }
     publishConnectPresence();
     updateIndicators();
     if (drawerOpen) renderDrawer();
-    toast(`${tr('Controlling:', 'Управление:', 'Керування:')} ${(targetDev && targetDev.deviceName) || 'Device'}`, 'success');
+    toast(`${tr('Playing on:', 'Управление:', 'Керування:')} ${(targetDev && targetDev.deviceName) || 'Device'}`, 'success');
+  }
+
+  function playTrackRemote(track, queueList = null, startIndex = -1) {
+    if (!remoteTargetDeviceId || !track) return false;
+    const compact = compactTrack(track);
+    if (!compact) return false;
+    let q = Array.isArray(queueList) && queueList.length ? queueList.slice(0, 60).map(compactTrack).filter(Boolean) : [compact];
+    let idx = Number.isInteger(startIndex) && startIndex >= 0 && startIndex < q.length ? startIndex : 0;
+    if (q.length === 0) { q = [compact]; idx = 0; }
+
+    const ok = sendBroadcast(connectTopic, 'remote_cmd', {
+      from: getDeviceId(),
+      target: remoteTargetDeviceId,
+      cmd: 'play_track',
+      track: compact,
+      queue: q,
+      queueIndex: idx
+    });
+
+    // Optimistically mirror the newly chosen track on this device's mini-player immediately!
+    const prev = connectDevices.get(remoteTargetDeviceId) || { deviceId: remoteTargetDeviceId, deviceName: 'Noctra Device' };
+    const updated = Object.assign({}, prev, {
+      track: compact,
+      isPlaying: true,
+      position: 0,
+      duration: Number(compact.duration) || 0,
+      updatedAt: Date.now()
+    });
+    connectDevices.set(remoteTargetDeviceId, updated);
+    syncRemoteMirrorUi();
+    updateIndicators();
+    if (drawerOpen) renderDrawer();
+    return ok;
   }
 
   function pullPlaybackHere() {
@@ -913,57 +1158,126 @@
     }
   }
 
-  /* ── Built-In Camera QR Scanner (for [QR] button!) ───────────────────── */
+  /* ── Full-Screen Live Camera QR Scanner (Android + Desktop!) ─────────── */
   function stopQrCamera() {
     if (qrScanRaf) { cancelAnimationFrame(qrScanRaf); qrScanRaf = 0; }
     if (qrCamStream) {
       try { qrCamStream.getTracks().forEach((t) => t.stop()); } catch (_) {}
       qrCamStream = null;
     }
+    document.getElementById('ncj-qr-fullscreen')?.remove();
   }
 
-  async function startQrCamera() {
+  async function openFullscreenQrScanner() {
     stopQrCamera();
-    const video = document.getElementById('ncj-qr-video');
-    const hint = document.getElementById('ncj-qr-cam-hint');
+
+    // Ask Android native runtime CAMERA permission first (grants WebView getUserMedia cleanly!)
+    if (window.MurielConnectNative && typeof window.MurielConnectNative.ensureCameraPermission === 'function') {
+      const granted = await window.MurielConnectNative.ensureCameraPermission();
+      if (!granted) {
+        toast(tr('Allow camera permission in Android settings to scan QR', 'Разрешите доступ к камере для сканирования QR', 'Дозвольте доступ до камери'), 'error');
+        return;
+      }
+    }
+
+    const overlay = document.createElement('div');
+    overlay.id = 'ncj-qr-fullscreen';
+    overlay.className = 'ncj-qr-fullscreen';
+    overlay.innerHTML = `
+      <video id="ncj-qr-fs-video" playsinline autoplay muted></video>
+      <div class="ncj-qr-fs-shade">
+        <div class="ncj-qr-fs-top">
+          <div class="ncj-qr-fs-title">${esc(tr('Scan Noctra Jam QR', 'Сканировать QR-код Jam', 'Сканувати QR-код Jam'))}</div>
+          <button type="button" class="ncj-qr-fs-close" id="ncj-qr-fs-close">✕</button>
+        </div>
+        <div class="ncj-qr-fs-frame-wrap">
+          <div class="ncj-qr-fs-frame">
+            <span class="ncj-qr-c tl"></span>
+            <span class="ncj-qr-c tr"></span>
+            <span class="ncj-qr-c bl"></span>
+            <span class="ncj-qr-c br"></span>
+            <span class="ncj-qr-scanline"></span>
+          </div>
+          <div class="ncj-qr-fs-hint" id="ncj-qr-fs-hint">${esc(tr('Point camera at friend’s QR code', 'Наведите камеру на QR-код друга', 'Наведіть камеру на QR-код друга'))}</div>
+        </div>
+        <div class="ncj-qr-fs-bottom">
+          <button type="button" class="ncj-pill-btn" id="ncj-qr-fs-manual">${esc(tr('Enter code manually', 'Ввести код вручную', 'Ввести код вручну'))}</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+
+    const closeFs = () => stopQrCamera();
+    overlay.querySelector('#ncj-qr-fs-close')?.addEventListener('click', closeFs);
+    overlay.querySelector('#ncj-qr-fs-manual')?.addEventListener('click', closeFs);
+
+    const video = overlay.querySelector('#ncj-qr-fs-video');
+    const hint = overlay.querySelector('#ncj-qr-fs-hint');
     if (!video || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      if (hint) hint.textContent = tr('Camera unavailable — enter 6-digit code below', 'Камера недоступна — введите 6-значный код ниже', 'Камера недоступна — введіть код нижче');
+      if (hint) hint.textContent = tr('Camera unavailable — enter 6-digit code manually', 'Камера недоступна — введите 6-значный код вручную', 'Камера недоступна — введіть код вручну');
       return;
     }
+
     try {
       qrCamStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' } },
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: false
       });
       video.srcObject = qrCamStream;
+      video.setAttribute('playsinline', '');
+      video.setAttribute('autoplay', '');
+      video.muted = true;
       await video.play().catch(() => {});
-      if (typeof window.BarcodeDetector === 'function') {
-        const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
-        const tick = async () => {
-          if (!qrScannerOpen || !qrCamStream) return;
+
+      const handleDecoded = (rawVal) => {
+        const raw = String(rawVal || '').trim();
+        if (!raw) return false;
+        stopQrCamera();
+        qrScannerOpen = false;
+        if (typeof window.handleNoctraDeepLink === 'function' && window.handleNoctraDeepLink(raw)) {
+          renderDrawer();
+          return true;
+        }
+        return joinJam(raw);
+      };
+
+      const hasNativeDetector = typeof window.BarcodeDetector === 'function';
+      const detector = hasNativeDetector ? new window.BarcodeDetector({ formats: ['qr_code'] }) : null;
+      const scanCanvas = document.createElement('canvas');
+      const scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
+      let lastFrameMs = 0;
+
+      const tick = async (now) => {
+        if (!qrCamStream || !document.getElementById('ncj-qr-fullscreen')) return;
+        if (now - lastFrameMs >= 160 && video.readyState >= 2 && video.videoWidth > 0) {
+          lastFrameMs = now;
           try {
-            if (video.readyState >= 2) {
+            if (detector) {
               const codes = await detector.detect(video);
-              if (codes && codes.length > 0 && codes[0].rawValue) {
-                const raw = String(codes[0].rawValue).trim();
-                stopQrCamera();
-                qrScannerOpen = false;
-                if (typeof window.handleNoctraDeepLink === 'function' && window.handleNoctraDeepLink(raw)) {
-                  renderDrawer();
-                  return;
-                }
-                if (joinJam(raw)) return;
+              if (codes && codes.length > 0 && codes[0].rawValue && handleDecoded(codes[0].rawValue)) return;
+            }
+            if (typeof window.jsQR === 'function' && scanCtx) {
+              const vw = video.videoWidth;
+              const vh = video.videoHeight;
+              const scale = Math.min(1, 480 / Math.max(vw, vh));
+              const cw = Math.max(120, Math.round(vw * scale));
+              const ch = Math.max(120, Math.round(vh * scale));
+              if (scanCanvas.width !== cw || scanCanvas.height !== ch) {
+                scanCanvas.width = cw;
+                scanCanvas.height = ch;
               }
+              scanCtx.drawImage(video, 0, 0, cw, ch);
+              const img = scanCtx.getImageData(0, 0, cw, ch);
+              const res = window.jsQR(img.data, cw, ch, { inversionAttempts: 'dontInvert' });
+              if (res && res.data && handleDecoded(res.data)) return;
             }
           } catch (_) {}
-          qrScanRaf = requestAnimationFrame(tick);
-        };
+        }
         qrScanRaf = requestAnimationFrame(tick);
-      } else if (hint) {
-        hint.textContent = tr('Scan with phone camera app or enter 6-char code below', 'Отсканируйте камерой телефона или введите код ниже', 'Відскануйте камерою або введіть код нижче');
-      }
+      };
+      qrScanRaf = requestAnimationFrame(tick);
     } catch (_) {
-      if (hint) hint.textContent = tr('Allow camera permission or type the 6-char room code below', 'Разрешите доступ к камере или введите 6-значный код ниже', 'Дозвольте доступ до камери або введіть код нижче');
+      if (hint) hint.textContent = tr('Camera access denied — allow Camera in settings or enter code', 'Нет доступа к камере — разрешите камеру в настройках или введите код', 'Немає доступу до камери — введіть код вручну');
     }
   }
 
@@ -974,10 +1288,8 @@
     if (!b) return;
     const st = b.getFullState();
 
-    if (st.isPlaying && remoteTargetDeviceId && eventKind === 'play') {
-      remoteTargetDeviceId = null;
-      updateIndicators();
-    }
+    // Never drop remoteTargetDeviceId on stray local events — only local playback when NOT controlling remote claims playback!
+    if (remoteTargetDeviceId) return;
 
     if (connectJoined && st.isPlaying && eventKind === 'play' && !jamState.active) {
       sendBroadcast(connectTopic, 'active_playback_claimed', {
@@ -996,14 +1308,15 @@
     }
   }
 
-  /* ── UI: Floating Popover (PC) / Bottom Sheet (Mobile) ───────────────── */
+  /* ── UI: Floating Popover (PC) / Floating Rounded Sheet (Mobile) ──────── */
   function ensureDom() {
     let banner = document.getElementById('ncj-live-banner');
     if (!banner) {
-      banner = document.createElement('div');
+      banner = document.createElement('button');
+      banner.type = 'button';
       banner.id = 'ncj-live-banner';
       banner.className = 'ncj-live-banner hidden';
-      banner.addEventListener('click', () => openDrawer(jamState.active ? 'jam' : 'devices'));
+      banner.addEventListener('click', () => openDrawer(jamState.active && !remoteTargetDeviceId ? 'jam' : 'devices'));
       document.body.appendChild(banner);
     }
 
@@ -1020,9 +1333,56 @@
     }
   }
 
+  function openRenameDeviceModal() {
+    document.getElementById('ncj-rename-backdrop')?.remove();
+    const curName = getDeviceName();
+    const wrap = document.createElement('div');
+    wrap.id = 'ncj-rename-backdrop';
+    wrap.className = 'ncj-rename-backdrop';
+    wrap.innerHTML = `
+      <div class="ncj-rename-modal" role="dialog" aria-modal="true">
+        <div class="ncj-rename-head">
+          <div class="ncj-rename-ico">${deviceTypeIconSvg(getDeviceType())}</div>
+          <div>
+            <div class="ncj-rename-title">${esc(tr('Rename Device', 'Переименовать устройство', 'Перейменувати пристрій'))}</div>
+            <div class="ncj-rename-sub">${esc(tr('Visible in Noctra Connect on your other devices', 'Отображается в Noctra Connect на других устройствах', 'Відображається в Noctra Connect'))}</div>
+          </div>
+        </div>
+        <input type="text" class="ncj-rename-input" id="ncj-rename-input" maxlength="40" value="${esc(curName)}" placeholder="Sqwer • PC">
+        <div class="ncj-rename-actions">
+          <button type="button" class="ncj-pill-btn" id="ncj-rename-cancel">${esc(tr('Cancel', 'Отмена', 'Скасувати'))}</button>
+          <button type="button" class="ncj-pill-btn primary" id="ncj-rename-save">${esc(tr('Save', 'Сохранить', 'Зберегти'))}</button>
+        </div>
+      </div>
+    `;
+    const closeModal = () => wrap.remove();
+    const commit = () => {
+      const inp = wrap.querySelector('#ncj-rename-input');
+      const val = String((inp && inp.value) || '').trim();
+      if (val) {
+        try { localStorage.setItem(DEVICE_NAME_KEY, val); } catch (_) {}
+        publishConnectPresence();
+        if (connectJoined && connectTopic) sendBroadcast(connectTopic, 'device_hello', buildLocalPresencePayload());
+        syncAndroidBackgroundStandby();
+        renderDrawer();
+        toast(tr('Device name updated', 'Название устройства обновлено', 'Назву пристрою оновлено'), 'success');
+      }
+      closeModal();
+    };
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) closeModal(); });
+    wrap.querySelector('#ncj-rename-cancel')?.addEventListener('click', closeModal);
+    wrap.querySelector('#ncj-rename-save')?.addEventListener('click', commit);
+    const inputEl = wrap.querySelector('#ncj-rename-input');
+    inputEl?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); commit(); }
+      else if (e.key === 'Escape') { e.preventDefault(); closeModal(); }
+    });
+    document.body.appendChild(wrap);
+    setTimeout(() => { inputEl?.focus(); inputEl?.select(); }, 20);
+  }
+
   function updateIndicators() {
     ensureDom();
-    const banner = document.getElementById('ncj-live-banner');
     const otherDevicesCount = Array.from(connectDevices.keys()).filter((k) => k !== getDeviceId()).length;
 
     ['btn-devices-connect', 'btn-mini-devices'].forEach((id) => {
@@ -1032,21 +1392,43 @@
       btn.classList.toggle('is-connected', !jamState.active && (Boolean(remoteTargetDeviceId) || otherDevicesCount > 0));
     });
 
+    const banner = document.getElementById('ncj-live-banner');
     if (banner) {
-      if (jamState.active) {
-        banner.classList.remove('hidden', 'is-connect');
-        const pCount = Math.max(1, jamState.participants.size);
-        const modeTxt = jamState.mode === 'room'
-          ? tr('In-Room', 'В комнате', 'У кімнаті')
-          : tr('Online', 'Онлайн', 'Онлайн');
-        banner.innerHTML = `<span class="ncj-live-pulse"></span><span>Jam ${esc(jamState.code)} • ${pCount} • ${esc(modeTxt)}</span>`;
-      } else if (remoteTargetDeviceId) {
-        const dev = connectDevices.get(remoteTargetDeviceId);
-        banner.classList.remove('hidden');
-        banner.classList.add('is-connect');
-        banner.innerHTML = `<span class="ncj-live-pulse"></span><span>${tr('Playing on:', 'Играет на:', 'Грає на:')} ${esc((dev && dev.deviceName) || 'Device')}</span>`;
+      const remoteDev = remoteTargetDeviceId ? connectDevices.get(remoteTargetDeviceId) : null;
+      if (remoteTargetDeviceId) {
+        // Show Spotify-style "Играет на Sqwer • PC" pill on BOTH Mobile and PC!
+        const devName = (remoteDev && remoteDev.deviceName) || 'Noctra Device';
+        banner.className = 'ncj-live-banner is-connect';
+        banner.innerHTML = `<span class="ncj-live-pulse"></span><span>${esc(tr('Playing on', 'Играет на', 'Грає на'))} ${esc(devName)}</span>`;
+      } else if (jamState.active && isMobileUi()) {
+        // Show compact Jam pill right above mini-player on Mobile (PC uses the pink dot on #btn-devices-connect!)
+        const cnt = Math.max(1, jamState.participants.size);
+        const modeTxt = jamState.mode === 'room' ? tr('In-room', 'В комнате', 'У кімнаті') : tr('Online', 'Онлайн', 'Онлайн');
+        banner.className = 'ncj-live-banner';
+        banner.innerHTML = `<span class="ncj-live-pulse"></span><span>Jam ${esc(jamState.code)} · ${cnt} · ${esc(modeTxt)}</span>`;
       } else {
-        banner.classList.add('hidden');
+        banner.className = 'ncj-live-banner hidden';
+      }
+    }
+  }
+
+  function syncDrawerAlignment() {
+    const backdrop = document.getElementById('ncj-drawer-backdrop');
+    const drawer = document.getElementById('ncj-drawer');
+    if (!backdrop || isMobileUi()) {
+      if (backdrop) backdrop.style.paddingBottom = '';
+      if (drawer) drawer.style.maxHeight = '';
+      return;
+    }
+    const refEl = document.getElementById('main-content') || document.querySelector('.app-layout');
+    if (refEl) {
+      const rect = refEl.getBoundingClientRect();
+      if (rect && rect.height > 80 && rect.bottom > 80 && rect.bottom < window.innerHeight) {
+        const bottomGap = Math.max(8, Math.round(window.innerHeight - rect.bottom));
+        backdrop.style.paddingBottom = `${bottomGap}px`;
+        if (drawer) {
+          drawer.style.maxHeight = `${Math.max(320, Math.min(670, Math.round(window.innerHeight - bottomGap - 72)))}px`;
+        }
       }
     }
   }
@@ -1056,6 +1438,7 @@
     if (tab) activeTab = tab;
     qrScannerOpen = false;
     drawerOpen = true;
+    syncDrawerAlignment();
     document.getElementById('ncj-drawer-backdrop')?.classList.remove('hidden');
     refreshAudioOutputs(false);
     if (getSession() || jamState.active) ensureWsConnected();
@@ -1100,20 +1483,19 @@
     if (qrScannerOpen) {
       bodyHtml += `
         <div class="ncj-card is-active-box">
-          <div style="display:flex;align-items:center;justify-content:space-between;">
-            <div style="font-size:15px;font-weight:750;">📷 ${esc(tr('Scan QR or Enter Code', 'Сканировать QR или ввести код', 'Сканувати QR або ввести код'))}</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div style="font-size:14.5px;font-weight:750;">📷 ${esc(tr('Scan QR or Enter Code', 'Сканировать QR или ввести код', 'Сканувати QR або ввести код'))}</div>
             <button type="button" class="ncj-pill-btn sm" id="ncj-close-qr">${esc(tr('Back', 'Назад', 'Назад'))}</button>
           </div>
-          <div class="ncj-cam-wrap">
-            <video id="ncj-qr-video" playsinline muted></video>
-            <div class="ncj-cam-frame"></div>
+          <div style="font-size:12.5px;color:rgba(226,222,248,0.68);line-height:1.45;">
+            ${esc(tr('Open the full-screen camera scanner to join a friend’s Noctra Jam room instantly.', 'Откройте камеру на весь экран с рамкой для QR-кода или введите 6-значный код комнаты ниже.', 'Відкрийте камеру на весь екран для сканування QR-коду або введіть код нижче.'))}
           </div>
-          <div id="ncj-qr-cam-hint" style="font-size:12px;color:rgba(226,222,248,0.65);text-align:center;">
-            ${esc(tr('Point camera at friend’s Noctra Jam QR code', 'Наведите камеру на QR-код комнаты Noctra Jam', 'Наведіть камеру на QR-код кімнати Noctra Jam'))}
-          </div>
+          <button type="button" class="ncj-pill-btn primary" id="ncj-launch-fs-cam" style="width:100%;height:42px;font-size:13.5px;gap:8px;">
+            📷 ${esc(tr('Scan QR Code', 'Отсканировать QR-код', 'Сканувати QR-код'))}
+          </button>
           <div class="ncj-row-inline">
-            <input type="text" class="ncj-input" id="ncj-qr-code-input" placeholder="${esc(tr('Or enter 6-digit code (e.g. N7K4QP)', 'Или введите 6-значный код комнаты...', 'Або введіть 6-значний код...'))}">
-            <button type="button" class="ncj-pill-btn primary" id="ncj-qr-code-go">${esc(tr('Join', 'Войти', 'Увійти'))}</button>
+            <input type="text" class="ncj-input" id="ncj-qr-code-input" placeholder="${esc(tr('Or enter 6-digit code (e.g. N7K4QP)', 'Или введите 6-значный код...', 'Або введіть 6-значний код...'))}">
+            <button type="button" class="ncj-pill-btn primary sm" id="ncj-qr-code-go">${esc(tr('Join', 'Войти', 'Увійти'))}</button>
           </div>
         </div>
       `;
@@ -1228,22 +1610,22 @@
         bodyHtml += `<div class="ncj-helper-caption">${esc(tr('Open Noctra on another device under the same NoctraCloud account', 'Откройте Noctra на другом устройстве под тем же аккаунтом', 'Відкрийте Noctra на іншому пристрої під тим самим акаунтом'))}</div>`;
       }
 
-      // 3. Audio Outputs & Bluetooth Section
+      // 3. Audio Outputs & Bluetooth Section (compact hardware cards)
       bodyHtml += `
         <div class="ncj-section-head">
           <span class="ncj-section-label">${esc(tr('Audio Outputs & Bluetooth', 'Аудиовыходы и Bluetooth', 'Аудіовиходи та Bluetooth'))}</span>
           <button type="button" class="ncj-refresh-link" id="ncj-refresh-audio">↻ ${esc(tr('Refresh', 'Обновить', 'Оновити'))}</button>
         </div>
-        <div class="ncj-list-group">
+        <div class="ncj-audio-list">
       `;
       audioOutputs.forEach((ao) => {
         const isCur = (selectedSinkId || 'default') === ao.deviceId || (audioOutputs.length === 1);
         bodyHtml += `
-          <button type="button" class="ncj-device-row ${isCur ? 'active' : ''}" data-ncj-sink="${esc(ao.deviceId)}">
+          <button type="button" class="ncj-audio-card ${isCur ? 'active' : ''}" data-ncj-sink="${esc(ao.deviceId)}">
             <div class="ncj-row-icon">${outputIconSvg(ao.label)}</div>
             <div class="ncj-device-info">
               <div class="ncj-device-name">${esc(ao.label)}</div>
-              ${isMobileUi() ? `<div class="ncj-device-sub">${esc(isCur ? tr('Connected', 'Подключено', 'Підключено') : tr('Tap to switch', 'Нажмите для выбора', 'Натисніть для вибору'))}</div>` : ''}
+              ${ao.isSystemDefault ? `<div class="ncj-device-sub">${esc(tr('System default', 'По умолчанию в системе', 'За замовчуванням'))}</div>` : ''}
             </div>
             ${isCur ? `<span class="ncj-check-mark">${CHECK_ICON_SVG}</span>` : ''}
           </button>
@@ -1458,10 +1840,15 @@
     });
 
     root.querySelector('#ncj-refresh-audio')?.addEventListener('click', () => refreshAudioOutputs(true));
-    root.querySelector('#ncj-refresh-connect')?.addEventListener('click', () => {
-      disconnectWs();
-      ensureWsConnected();
-      toast(tr('Refreshing Noctra Connect...', 'Обновляем устройства Noctra Connect...', 'Оновлюємо пристрої...'), 'info');
+    root.querySelector('#ncj-refresh-connect')?.addEventListener('click', async () => {
+      if (connectJoined && connectTopic) {
+        publishConnectPresence();
+        sendBroadcast(connectTopic, 'device_discover', { from: getDeviceId() });
+      } else {
+        disconnectWs();
+        await ensureWsConnected();
+      }
+      toast(tr('Searching for your Noctra devices...', 'Ищем ваши устройства Noctra Connect...', 'Шукаємо пристрої...'), 'info');
     });
 
     root.querySelectorAll('[data-ncj-sink]').forEach((el) => {
@@ -1513,10 +1900,12 @@
       }
       qrScannerOpen = true;
       renderDrawer();
-      setTimeout(startQrCamera, 60);
     };
     root.querySelector('#ncj-open-qr-scanner')?.addEventListener('click', openQrModal);
     root.querySelector('#ncj-open-qr-scanner-tab')?.addEventListener('click', openQrModal);
+    root.querySelector('#ncj-launch-fs-cam')?.addEventListener('click', () => {
+      openFullscreenQrScanner();
+    });
     root.querySelector('#ncj-close-qr')?.addEventListener('click', () => {
       qrScannerOpen = false;
       stopQrCamera();
@@ -1532,13 +1921,7 @@
     });
 
     root.querySelector('#ncj-rename-dev')?.addEventListener('click', () => {
-      const next = window.prompt(tr('Device display name:', 'Название этого устройства:', 'Назва цього пристрою:'), getDeviceName());
-      if (next && next.trim()) {
-        try { localStorage.setItem(DEVICE_NAME_KEY, next.trim()); } catch (_) {}
-        publishConnectPresence();
-        syncAndroidBackgroundStandby();
-        renderDrawer();
-      }
+      openRenameDeviceModal();
     });
 
     // Jam bindings
@@ -1625,10 +2008,10 @@
       }
     });
 
-    refreshAudioOutputs(false);
+    // Do NOT probe audio outputs synchronously on boot — fetch lazily when Devices popover opens (zero startup overhead!)
     try {
       if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
-        navigator.mediaDevices.addEventListener('devicechange', () => refreshAudioOutputs(false));
+        navigator.mediaDevices.addEventListener('devicechange', () => { if (drawerOpen) refreshAudioOutputs(false); });
       }
     } catch (_) {}
 
@@ -1638,6 +2021,26 @@
         if (b && typeof b.setOutputDevice === 'function') b.setOutputDevice(selectedSinkId);
       }, 1000);
     }
+
+    // Reconnect immediately whenever NoctraCloud auth / bundled config becomes ready!
+    window.addEventListener('noctra:auth-changed', () => {
+      if (getSession()) {
+        disconnectWs();
+        ensureWsConnected();
+      } else if (!jamState.active) {
+        disconnectWs();
+      }
+    });
+
+    // Relay tiny 90-byte cloud sync ping over Connect channel (replaces multi-MB postgres_changes!)
+    window.addEventListener('noctra:state-pushed', (ev) => {
+      if (connectJoined && connectTopic) {
+        sendBroadcast(connectTopic, 'cloud_state_updated', {
+          from: getDeviceId(),
+          rev: (ev && ev.detail && ev.detail.revision) || 0
+        });
+      }
+    });
 
     setTimeout(() => {
       syncAndroidBackgroundStandby();
@@ -1672,6 +2075,9 @@
         }
       }
     });
+    window.addEventListener('resize', () => {
+      if (drawerOpen) syncDrawerAlignment();
+    }, { passive: true });
 
     setInterval(() => {
       if ((getSession() || jamState.active) && !wsConnected) ensureWsConnected();
@@ -1697,6 +2103,7 @@
     joinJam,
     leaveJam,
     addTrackToJam,
+    playTrackRemote,
     syncAndroidBackgroundStandby,
     isJamActive: () => jamState.active,
     isControllingRemote: () => Boolean(remoteTargetDeviceId),

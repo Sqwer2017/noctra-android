@@ -77,15 +77,24 @@
     'riff_lastfm_sk',
     'riff_lastfm_user',
     'muriel_lastfm_sk',
-    'muriel_lastfm_user'
+    'muriel_lastfm_user',
+    'devsize_pc_transfer_v1',
+    'devsize_pc_profile_v1',
+    'muriel_daily_mixes',
+    'muriel_style_mixes',
+    'riff_last_playback_state',
+    'noctra_cloud_last_hash_v1'
   ]);
 
   const IGNORED_PREFIXES = [
     'noctra_sync_',
     'noctra_gdrive_',
     'noctra_supabase_',
+    'noctra_connect_',
     'riff_gdrive_',
     'muriel_gdrive_',
+    'riff_i18n_',
+    'muriel_i18n_',
     'muriel_secret_',
     'muriel_p:',
     'muriel_audio_analysis_',
@@ -97,6 +106,17 @@
     'riff_discord_',
     'muriel_queue'
   ];
+
+  const LOW_PRIORITY_SYNC_KEYS = new Set([
+    'devsize_history',
+    'riff_profile_v1',
+    'muriel_profile_v1',
+    'riff_listens_v1',
+    'muriel_listens_v1',
+    'noctra_listens_v1',
+    'noctra_encore_v1',
+    'muriel_encore_v1'
+  ]);
 
   const TOMBSTONE_BUCKETS = {
     devsize_favorites: 'favorites',
@@ -342,9 +362,10 @@
   }
 
   const dirtyListeners = new Set();
-  function emitDirty(key) {
+  function emitDirty(key, priority) {
+    const pri = priority || (LOW_PRIORITY_SYNC_KEYS.has(String(key || '')) ? 'low' : 'high');
     dirtyListeners.forEach((fn) => {
-      try { fn(key); } catch (_) {}
+      try { fn(key, pri); } catch (_) {}
     });
   }
   function onDirty(fn) {
@@ -370,7 +391,7 @@
       try { recordDeletionTombstones(k, String(prevVal), nextStr, now); } catch (_) {}
     }
     persistMetaSoon();
-    emitDirty(k);
+    emitDirty(k, LOW_PRIORITY_SYNC_KEYS.has(k) ? 'low' : 'high');
   }
 
   function trackStorageRemove(key) {
@@ -385,7 +406,7 @@
       meta.dirtyAt = now;
     }
     persistMetaSoon();
-    emitDirty(k);
+    emitDirty(k, LOW_PRIORITY_SYNC_KEYS.has(k) ? 'low' : 'high');
   }
 
   function installStorageHooks() {
@@ -566,7 +587,65 @@
       lightDump[k] = v;
     }
 
-    // Mirror unified Saved Albums & Followed/Favorite Artists across PC (riff_*) and Android (muriel_*) keys
+    // Strip bloated fields from cloud track lists & avoid duplicating identical keys (cuts cloud payload ~10x!)
+    const compactCloudTrack = (t) => {
+      if (!t || typeof t !== 'object') return t;
+      const out = {
+        id: t.id || t.videoId || '',
+        title: t.title || t.name || '',
+        artist: t.artist || t.author || '',
+        platform: t.platform || 'ytmusic',
+        duration: Number(t.duration) || 0
+      };
+      if (t.album) out.album = t.album;
+      if (t.albumBrowseId) out.albumBrowseId = t.albumBrowseId;
+      if (t.artistChannelId) out.artistChannelId = t.artistChannelId;
+      if (t.isrc) out.isrc = t.isrc;
+      if (t.url && typeof t.url === 'string' && !t.url.startsWith('data:')) out.url = t.url;
+      const th = t.thumbnail || t.cover || '';
+      if (typeof th === 'string' && th && !th.startsWith('data:') && th.length < 400) out.thumbnail = th;
+      if (t.addedAt) out.addedAt = Number(t.addedAt) || t.addedAt;
+      if (t.playedAt) out.playedAt = Number(t.playedAt) || t.playedAt;
+      if (t.timestamp) out.timestamp = Number(t.timestamp) || t.timestamp;
+      if (t.plays != null) out.plays = t.plays;
+      if (t.explicit) out.explicit = true;
+      return out;
+    };
+
+    // Keep ONE canonical copy of mirrored large keys in cloud (mergeCloudIntoLocal restores both PC & Android keys!)
+    delete lightDump.muriel_listens_v1;
+    delete lightDump.noctra_listens_v1;
+    delete lightDump.muriel_profile_v1;
+    delete lightDump.muriel_encore_v1;
+
+    if (typeof lightDump.devsize_history === 'string') {
+      const hist = safeParse(lightDump.devsize_history, null);
+      if (Array.isArray(hist)) {
+        lightDump.devsize_history = JSON.stringify(hist.slice(0, 180).map(compactCloudTrack));
+      }
+    }
+    if (typeof lightDump.devsize_favorites === 'string') {
+      const favs = safeParse(lightDump.devsize_favorites, null);
+      if (Array.isArray(favs)) {
+        lightDump.devsize_favorites = JSON.stringify(favs.map(compactCloudTrack));
+      }
+    }
+    if (typeof lightDump.devsize_playlists === 'string') {
+      const pls = safeParse(lightDump.devsize_playlists, null);
+      if (Array.isArray(pls)) {
+        lightDump.devsize_playlists = JSON.stringify(pls.map((pl) => {
+          if (!pl || typeof pl !== 'object') return pl;
+          const copy = Object.assign({}, pl);
+          if (typeof copy.cover === 'string' && copy.cover.startsWith('data:') && copy.cover.length > 8192) {
+            delete copy.cover;
+          }
+          if (Array.isArray(copy.tracks)) copy.tracks = copy.tracks.map(compactCloudTrack);
+          return copy;
+        }));
+      }
+    }
+
+    // Mirror unified Saved Albums & Followed/Favorite Artists into ONE canonical key each (saves duplicate storage)
     const combinePair = (k1, k2, normFn) => {
       const a1 = safeParse(lightDump[k1], []);
       const a2 = safeParse(lightDump[k2], []);
@@ -596,9 +675,8 @@
       if (Array.isArray(a1)) a1.forEach(ingest);
       if (Array.isArray(a2)) a2.forEach(ingest);
       if (combined.length || lightDump[k1] !== undefined || lightDump[k2] !== undefined) {
-        const s = JSON.stringify(combined);
-        lightDump[k1] = s;
-        lightDump[k2] = s;
+        lightDump[k1] = JSON.stringify(combined);
+        delete lightDump[k2];
       }
     };
     combinePair('riff_saved_albums', 'muriel_saved_albums', null);

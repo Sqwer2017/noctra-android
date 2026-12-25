@@ -3,104 +3,108 @@
    ANIMATED ONBOARDING / "WHAT'S NEW IN NOCTRA 1.2.0" EXPERIENCE
    ========================================================================= */
 
-/* 1. NoctraCloud Settings Card & Noctra Emblem */
+/* 1. NoctraCloud Settings Card & Green Noctra Emblem */
 .noctracloud-settings-card {
   position: relative;
-  border: 1px solid rgba(168, 155, 255, 0.24) !important;
+  border: 1px solid rgba(52, 211, 153, 0.28) !important;
   background:
-    radial-gradient(circle at 92% 12%, rgba(168, 130, 255, 0.14), transparent 52%),
-    linear-gradient(155deg, rgba(28, 23, 46, 0.72), rgba(18, 16, 28, 0.78)) !important;
+    radial-gradient(circle at 92% 12%, rgba(16, 185, 129, 0.16), transparent 52%),
+    linear-gradient(155deg, rgba(18, 34, 34, 0.72), rgba(16, 20, 26, 0.82)) !important;
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.07) !important;
 }
 .noctracloud-settings-card.is-connected {
-  border-color: rgba(52, 211, 153, 0.36) !important;
+  border-color: rgba(52, 211, 153, 0.44) !important;
   background:
-    radial-gradient(circle at 92% 12%, rgba(52, 211, 153, 0.13), transparent 50%),
-    linear-gradient(155deg, rgba(20, 36, 42, 0.68), rgba(18, 16, 30, 0.82)) !important;
+    radial-gradient(circle at 92% 12%, rgba(52, 211, 153, 0.2), transparent 52%),
+    linear-gradient(155deg, rgba(16, 40, 36, 0.76), rgba(15, 22, 28, 0.85)) !important;
 }
 .nc-brand-emblem {
   width: 38px;
   height: 38px;
   border-radius: 12px;
-  background: linear-gradient(135deg, rgba(168, 155, 255, 0.24), rgba(232, 85, 201, 0.18));
-  border: 1px solid rgba(168, 155, 255, 0.36);
-  box-shadow: 0 6px 18px rgba(139, 92, 246, 0.28);
+  background: linear-gradient(135deg, rgba(52, 211, 153, 0.22), rgba(16, 185, 129, 0.14));
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  box-shadow: 0 0 18px rgba(16, 185, 129, 0.32);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   overflow: hidden;
 }
-.nc-brand-emblem img {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  object-fit: cover;
+.nc-brand-emblem-mark {
+  width: 24px;
+  height: 24px;
+  display: block;
+  background: linear-gradient(135deg, #6ee7b7 0%, #34d399 55%, #10b981 100%);
+  -webkit-mask: url('assets/noctra-mark.png') no-repeat center / contain;
+  mask: url('assets/noctra-mark.png') no-repeat center / contain;
+  filter: drop-shadow(0 0 8px rgba(52, 211, 153, 0.55));
 }
 
-/* 2. Green Active-Sync Indicator in Sidebar */
-.noctra-sidebar-sync-pill {
-  display: flex;
+/* 2. Top-Bar Transparent Green NoctraCloud Emblem (between Year in Review & Home) */
+.top-noctracloud-btn {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  margin: 4px auto 6px;
-  padding: 6px 10px;
-  min-height: 30px;
-  border-radius: 999px;
-  border: 1px solid rgba(52, 211, 153, 0.32);
-  background: rgba(16, 185, 129, 0.12);
-  color: #6ee7b7;
-  font-size: 11.5px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background 0.16s ease, transform 0.14s ease, border-color 0.16s ease;
-  max-width: calc(100% - 14px);
+  padding: 0;
+  flex-shrink: 0;
+  contain: layout style;
+  transition: transform 0.16s ease;
 }
-.noctra-sidebar-sync-pill:hover {
-  background: rgba(16, 185, 129, 0.22);
-  border-color: rgba(52, 211, 153, 0.55);
-}
-.noctra-sidebar-sync-pill.hidden {
+.top-noctracloud-btn.hidden {
   display: none !important;
 }
-.noctra-sidebar-sync-pill .nss-dot {
-  width: 9px;
-  height: 9px;
+.top-noctracloud-btn:hover {
+  transform: scale(1.1);
+}
+.top-nc-glow {
+  position: absolute;
+  inset: -4px;
   border-radius: 50%;
-  background: #34d399;
-  box-shadow: 0 0 10px #34d399, 0 0 18px rgba(52, 211, 153, 0.65);
-  flex-shrink: 0;
+  background: radial-gradient(circle, rgba(52, 211, 153, 0.56) 0%, rgba(16, 185, 129, 0.22) 45%, transparent 72%);
+  pointer-events: none;
+  will-change: opacity;
+  animation: ncTopPulse 2.6s ease-in-out infinite;
 }
-.noctra-sidebar-sync-pill.is-syncing .nss-dot {
-  animation: nssSyncBlink 0.9s ease-in-out infinite;
+.top-noctracloud-btn.is-syncing .top-nc-glow {
+  animation: ncTopPulseFast 0.9s ease-in-out infinite;
 }
-@keyframes nssSyncBlink {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(0.68); opacity: 0.45; }
+.top-nc-mark {
+  position: relative;
+  z-index: 1;
+  width: 21px;
+  height: 21px;
+  display: block;
+  background: linear-gradient(135deg, #86efac 0%, #34d399 50%, #10b981 100%);
+  -webkit-mask: url('assets/noctra-mark.png') no-repeat center / contain;
+  mask: url('assets/noctra-mark.png') no-repeat center / contain;
+  filter: drop-shadow(0 0 8px rgba(52, 211, 153, 0.68));
 }
-/* Compact icon-rail sidebar hides text label and shows a glowing green pill dot */
-.sidebar.is-collapsed .noctra-sidebar-sync-pill .nss-label,
-body.sidebar-collapsed .noctra-sidebar-sync-pill .nss-label {
-  display: none;
+@keyframes ncTopPulse {
+  0%, 100% { opacity: 0.42; }
+  50% { opacity: 1; }
 }
-@media (min-width: 761px) {
-  .sidebar[style*="84px"] .noctra-sidebar-sync-pill,
-  .sidebar:not(.expanded) .noctra-sidebar-sync-pill {
-    padding: 7px;
-    width: 34px;
-    height: 34px;
-  }
-  .sidebar[style*="84px"] .noctra-sidebar-sync-pill .nss-label {
-    display: none;
-  }
+@keyframes ncTopPulseFast {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
+}
+.noctra-sidebar-sync-pill {
+  display: none !important;
 }
 
-/* 3. Animated Onboarding & "What's New in 1.2.0" Modal */
+/* 3. Animated Onboarding & "What's New in 1.2.0" Modal — ALWAYS above Settings! */
 .nob-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 10040;
+  z-index: 2147483000 !important;
   background: rgba(6, 5, 14, 0.76);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
@@ -451,4 +455,65 @@ body.sidebar-collapsed .noctra-sidebar-sync-pill .nss-label {
     padding-bottom: env(safe-area-inset-bottom, 10px);
   }
   .nob-auth-row { grid-template-columns: 1fr; }
+}
+
+/* 4. Three-Tier Queue Section Headers & Empty Hints */
+.noctra-q-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 16px 6px 8px;
+  margin-top: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.noctra-q-section-head:first-child {
+  padding-top: 4px;
+  margin-top: 0;
+}
+.noctra-q-section-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.noctra-q-section-title {
+  font-size: 14px;
+  font-weight: 760;
+  color: #f5f3ff;
+}
+.noctra-q-section-badge {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(168, 155, 255, 0.16);
+  border: 1px solid rgba(168, 155, 255, 0.3);
+  color: #d4ccff;
+}
+.noctra-q-section-sub {
+  font-size: 12px;
+  color: rgba(226, 222, 248, 0.5);
+}
+.noctra-q-clear-btn {
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(235, 232, 255, 0.85);
+  font-size: 11.5px;
+  font-weight: 680;
+  cursor: pointer;
+}
+.noctra-q-clear-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.noctra-q-empty-tier {
+  font-size: 12.5px;
+  color: rgba(226, 222, 248, 0.45);
+  padding: 12px 10px 14px;
+}
+.noctra-q-empty-tier.compact {
+  font-size: 11.5px;
+  padding: 6px 10px 10px;
 }
